@@ -188,6 +188,43 @@ The rule to adopt it: it had to beat both preseason and pace at every cutoff. It
 - **Skater WAR so far as evidence:** past seasons here only have season totals, so WAR after 10, 20 or 40 games can't be rebuilt to test it. It's logged as a second version, never the default.
 - **Separating talent from luck in each guess** (the "split" version): a near tie with the simpler "whole" version. Average points error over the three cutoffs: training 6.176 (whole) vs. 6.181 (split), test 6.713 vs. 6.695. Training picked whole and test leaned split, by less than 0.02 points. I kept the simpler one.
 
+## Methods
+
+The statistical methods used in this project, where each one is, and what it was tested against. "Test seasons" means the model was fit on earlier seasons and scored on later ones it never saw.
+
+In short: Bayesian updating (particle filter), empirical Bayes shrinkage, logistic regression, Poisson models, Monte Carlo simulation, and out-of-sample backtesting throughout.
+
+| Method | Where | Tested against |
+|---|---|---|
+| Logistic regression (maximum likelihood) for in-game win probability | [13](notebooks/13_win_probability.ipynb) | 2025-26 held out: Brier score 0.175 vs. 0.250 for always picking the home win rate; calibration checked by probability bin and for teams trailing late |
+| Year-over-year correlation (reliability) and correlation with next season's goal differential (predictive validity) | [05](notebooks/05_multi_season.ipynb) | Forwards: hits repeat at 0.91 but predict winning at -0.25; points repeat at 0.54 and predict at 0.33 |
+| Correlation of team WAR with team goal differential (validity check) | [06](notebooks/06_war_model_v04.ipynb), [14](notebooks/14_history_and_goalies.ipynb) | v0.4 0.79 vs. v0.3 0.77; adding goalie WAR raises it from 0.78 to 0.85 |
+| Shrinkage toward the position mean (regression to the mean), weighted by minutes, over a weighted 3-season average | [15](notebooks/15_true_talent_and_aging.ipynb) | Walk-forward backtest over 14 seasons: 34% lower error than last season alone (0.268 vs. 0.404 GAR/60). Settings were picked on the same backtest |
+| Aging curves by the delta method (same-player changes from one season to the next), weighted quadratic fit, centered on the league's age mix | [15](notebooks/15_true_talent_and_aging.ipynb) | Same backtest: error 1.0% lower than no aging for forwards, 0.4% for defensemen, 0.3% for goalies |
+| League translation factors (NHLe): next-season points-per-game ratios, chained through other leagues, with age multipliers | [16](notebooks/16_nhle.ipynb) | Fit through 2017-18; on 574 rookies from 2018-19 on, 15% lower error than the position average (0.140 vs. 0.165 points per game) |
+| Variance decomposition of projection misses: weighted least squares of squared miss on 1/minutes, separating sampling luck from real change | [17](notebooks/17_development_ranges.ipynb) | Fitted variance matches actual variance across minutes bands; luck is about 55% of a full-season forward surprise and 87% of a goalie's |
+| Prediction intervals from empirical quantiles, scaled by expected miss size, with bootstrap noise bands for subgroups | [17](notebooks/17_development_ranges.ipynb) | Built through 2017-18; the 90% ranges caught 87-88% of 4,188 later player-seasons |
+| Empirical Bayes-style prior: a weighted least squares regression on NHLe, draft pick, age and experience, used as each player's shrinkage target | [18](notebooks/18_player_specific_prior.ipynb), [21](notebooks/21_goalie_prior.ipynb) | Test seasons: skaters 0.2665 vs. 0.2732 GAR/60 (about 4% lower for players 23 and under); goalies 0.3015 vs. 0.3043. Skater settings were picked on the test seasons; the training seasons pick the same version |
+| Method-of-moments shrinkage for pre-NHL save %: talent variance from the covariance of consecutive seasons (K = 2,500 shots) | [21](notebooks/21_goalie_prior.ipynb) | Estimated from 1,888 season pairs; on test goalies, raw and shrunk save % score within 0.0004 GAR/60 of each other |
+| Least squares regression of regulation goal margin on the two lineups' skater and goalie WAR gaps (home ice as the intercept) | [24](notebooks/24_season_simulator.ipynb), [25](notebooks/25_simulator_calibration.ipynb) | Every season scored with a fit on earlier seasons only |
+| Poisson goal model, with an empirical late-game table (pulled goalie, empty net) and logistic regression for overtime winners | [24](notebooks/24_season_simulator.ipynb) | Test seasons: 22.1% of real games and 22.1% of simulated games went past regulation |
+| Monte Carlo simulation of whole seasons on the real schedule | [24](notebooks/24_season_simulator.ipynb)-[27](notebooks/27_stat_lines.ipynb) | Final points on test seasons: error 13.23 vs. 13.56 for last season pulled 1/3 to average, and 16.40 for league average |
+| Shrinkage of last season's residual (the team bonus, factor 0.4 fit on training seasons) | [25](notebooks/25_simulator_calibration.ipynb) | Gap size (calibration slope) 1.00 vs. 1.41 without it; error 13.23 vs. 14.38 |
+| Model selection on training seasons, scored out of sample: 3 coefficient fits (including recency-weighted least squares, half-life 4 seasons) x 3 team adjustments | [25](notebooks/25_simulator_calibration.ipynb) | Training and test seasons agree on the best version |
+| Linear blend of two forecasts (simple model averaging, 40/60, weight fit on training seasons) | [24](notebooks/24_season_simulator.ipynb), [25](notebooks/25_simulator_calibration.ipynb) | Test error 13.06 vs. 13.56 and 14.38 for each alone. Not the default, because it keeps only 40% of a roster move |
+| Multinomial allocation of a team's goals and assists to its players | [27](notebooks/27_stat_lines.ipynb), [32](notebooks/32_box_scores.ipynb) | Matches a goal-by-goal version on averages; per-game splits add up exactly to every game score and season total |
+| Interval calibration of the link between scoring and a player's random season (k = 0.18, fit for 80% coverage on training seasons) | [27](notebooks/27_stat_lines.ipynb) | Test seasons: 81.8% of real point totals inside the 80% range (66.7% with no link) |
+| Bayesian updating by importance sampling with resampling (the core of a particle filter): 3,000 prior draws per player, Poisson likelihood of goals and assists so far | [28](notebooks/28_inseason_update.ipynb) | Rest-of-season points error after 10/20/40 games: 7.9/7.0/5.3 vs. 8.0/7.2/5.5 preseason and 18.5/11.8/6.8 pace |
+| Credibility weighting of team results: weight g / (g + 49) after g games | [28](notebooks/28_inseason_update.ipynb) | Team points error after 40 games: 7.4 vs. 8.6 preseason and 8.2 pace |
+| Common random numbers for paired what-if comparisons, reported with ± 2 standard errors of the paired difference | [26](notebooks/26_season_runner.ipynb), [30](notebooks/30_franchise_mode.ipynb) | Example: Detroit's line 1/4 swap costs 2.35 ± 0.20 points |
+| Exact game probabilities from the Skellam distribution (the difference of two Poisson counts) | [32](notebooks/32_box_scores.ipynb) | Within 2 standard errors of 400,000 simulated games; summed over the season, within 1.6 standard errors of 10,000-season results for all 32 teams |
+| Distribution check of simulated vs. real year-to-year rating changes | [31](notebooks/31_ovr_progression.ipynb) | Spread (SD) 2.90 vs. 2.95; the simulated average runs about 0.4 OVR high, reported and not tuned |
+
+**Planned (not done yet)**
+- A Bayesian hierarchical model (PyMC) for true talent, so how much each player is pulled toward his position's average is estimated from the data instead of tuned by backtest.
+- A gradient boosting expected-goals model, in place of MoneyPuck's expected goals.
+- Aging curves from a generalized additive model (GAM), in place of the quadratic fit.
+
 ## The Detroit experiment
 
 Detroit's 2026-27 has two disputes. Dylan Larkin asked for a trade in September, missed Detroit's first 2 games, then played 10 (Oct 6 to Oct 26), and was suspended without pay on Oct 29 after saying he would no longer play for the team. Simon Edvinsson is an unsigned RFA in Sweden and hasn't played. The simulator can sit them out and show what it costs.
@@ -265,6 +302,9 @@ At 17 points in 19 games, Detroit is doing worse than its players' projections e
 | 27 | [`stat_lines`](notebooks/27_stat_lines.ipynb) | Goals and assists for every simulated season |
 | 28 | [`inseason_update`](notebooks/28_inseason_update.ipynb) | Learning from 2026-27 games, backtested after 10, 20 and 40 games |
 | 29 | [`weekly_refresh`](notebooks/29_weekly_refresh.ipynb) | Weekly downloads, checks, the frozen update and the dated forecast log |
+| 30 | [`franchise_mode`](notebooks/30_franchise_mode.ipynb) | Lineup overrides, game ranges, one-season story and projection |
+| 31 | [`ovr_progression`](notebooks/31_ovr_progression.ipynb) | Season-end OVR changes, calibrated against real history |
+| 32 | [`box_scores`](notebooks/32_box_scores.ipynb) | Per-game box scores, exact pre-game win probabilities, calendar data |
 
 The model and simulator code live in [`src/`](src/) so every notebook uses the same functions.
 
