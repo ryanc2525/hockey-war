@@ -262,7 +262,7 @@ def rank_seasons(teams, divisions, points, rw, row, rng, seeds=False):
 # ---------------------------------------------------------------------------
 def run_scenario(bundle, start_date=None, trade_ids=None, sit_out=(), n_sims=10000, seed=0, use_bonus=True, chunk=1000,
                  stat_lines=False, keep_seasons=False, updated=None, lineups=None, keep_games=False, keep_z=False,
-                 update_shift=0):
+                 update_shift=0, keep_team_games=None):
     """
     Simulates the rest of the 2026-27 season n_sims times.
       start_date: None = opening night. A later date (YYYY-MM-DD) locks in every real game before it; only games
@@ -289,6 +289,9 @@ def run_scenario(bundle, start_date=None, trade_ids=None, sit_out=(), n_sims=100
         row's draw size ("draw_size").
       update_shift: with `updated`, season k uses column (k + update_shift) of a player's updated draws. 0 = before;
         a one-season story passes its seed, so a new seed is a new draw for updated players too.
+      keep_team_games (Franchise page): a team abbreviation; also return that team's points in each of its
+        simulated games, every season ("team_games": rows = its schedule rows in order, points = n_sims x games,
+        int8: 2 win, 1 OT/SO loss, 0 regulation loss). Small enough for 10,000 seasons. None = nothing extra.
     Lineups are built once, after trades and sit-outs, and stay fixed: full health, no in-season changes.
     The same inputs and seed always give the same results.
     Returns a dict: table (one row per team), points (n_sims x teams), lineups, and what was applied.
@@ -332,6 +335,7 @@ def run_scenario(bundle, start_date=None, trade_ids=None, sit_out=(), n_sims=100
     if keep_games and stat_lines:                              # notebook 32: each game's empty-net goals too
         kept.update({"home_en": [], "away_en": []})
     kept_z = [] if keep_z else None
+    kept_team = [] if keep_team_games is not None else None
     if stat_lines:
         # Each dressed skater's team, his place on it (0-17), his rates, minutes and draw pool
         ss = bundle["stat_settings"]
@@ -368,6 +372,12 @@ def run_scenario(bundle, start_date=None, trade_ids=None, sit_out=(), n_sims=100
         if keep_games:
             for k, v in [("home_goals", hg), ("away_goals", ag), ("ot", ot), ("so", so)]:
                 kept[k].append(v)
+        if kept_team is not None:                                       # one team's points, game by game
+            t_home = (games["home"] == keep_team_games).to_numpy()
+            t_away = (games["away"] == keep_team_games).to_numpy()
+            mine = t_home | t_away
+            won = np.where(t_home[None, mine], hw[:, mine], ~hw[:, mine])
+            kept_team.append(np.where(won, 2, ot[:, mine] * 1).astype(np.int8))
 
         def tally(idx, vals):
             return np.bincount((rows * T + idx[None, :]).ravel(), weights=vals.ravel(), minlength=n * T).reshape(n, T)
@@ -439,6 +449,10 @@ def run_scenario(bundle, start_date=None, trade_ids=None, sit_out=(), n_sims=100
                            **{k: np.concatenate(v) for k, v in kept.items()}}
     if keep_z:
         result.update({"z": np.concatenate(kept_z), "z_ids": pool_ids, "draw_size": sd})
+    if kept_team is not None:
+        mine = ((games["home"] == keep_team_games) | (games["away"] == keep_team_games)).to_numpy()
+        result["team_games"] = {"team": keep_team_games, "rows": games.index.to_numpy()[mine],
+                                "points": np.concatenate(kept_team)}
     if stat_lines:
         left = pd.concat([games["home"], games["away"]]).value_counts().reindex(teams).fillna(0)
         skl = lu.loc[sk_rows, ["playerId", "name", "team", "position", "group"]].reset_index(drop=True)

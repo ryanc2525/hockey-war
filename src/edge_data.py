@@ -805,3 +805,22 @@ def score_day_results(raw_dir):
     if not rows:
         return pd.DataFrame(columns=cols)
     return pd.DataFrame(rows.values())[cols].sort_values(["date", "game_id"]).reset_index(drop=True)
+
+
+def headshot_table(raw_dirs):
+    """
+    Each player's NHL headshot URL (the profile's "headshot" field), read from profiles already saved on disk:
+    no download. One row per playerId (the first folder that has him wins). Only URLs; the images stay on the
+    NHL's servers and the Franchise page links to them.
+    """
+    rows, seen = [], set()
+    for d in raw_dirs:
+        for f in sorted(Path(d).glob("*.json")):
+            pid = int(f.stem)
+            if pid in seen:
+                continue
+            url = json.loads(f.read_text()).get("headshot")
+            if url:
+                rows.append({"playerId": pid, "headshot": url})
+                seen.add(pid)
+    return pd.DataFrame(rows, columns=["playerId", "headshot"])

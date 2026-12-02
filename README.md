@@ -146,6 +146,9 @@ Once a week, one notebook:
 
 The simulator has a switch, "Use 2026-27 results so far", that plays from the newest entry. It reproduces the logged forecast exactly.
 
+### Franchise page (notebooks 30-32)
+A third app page, local for now: pick a team, edit its lines on a lineup builder, play a season, click any game in a month calendar for its box score, and see every player's rating for next season. A lineup change shows its effect over 10,000 seasons with the noise around it. Moving a player changes his ice time; there's no chemistry between linemates.
+
 ## Accuracy
 
 All errors are on test seasons the models never saw (2018-19 and 2021-22 to 2025-26), as root mean squared error.
@@ -390,7 +393,7 @@ Python (pandas, NumPy, SciPy, matplotlib), Streamlit, Jupyter, VS Code, Git. Bui
 ```
 hockey-war/
 ├── app.py            Streamlit app: Almanac and Forecast pages
-├── app_pages/        the pages, including the Forecast page's Simulator tab
+├── app_pages/        the pages: Almanac, Forecast (with its Simulator tab) and Franchise
 ├── app_data/         slim public card table the live app reads
 ├── archive/          original class version (v1)
 ├── data/             MoneyPuck and NHL data, projections, the forecast log (private, not tracked)

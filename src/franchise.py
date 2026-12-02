@@ -233,7 +233,7 @@ def apply_overrides(lineups, bundle, overrides=None, goalie_share=None, minutes_
       overrides: team, slot, playerId rows (a team with overrides lists all 20 slots). Slot number = rank (the
         display order). Minutes follow a "minutes rank" (notebook 32): a player who stays in his line (F1-F3 = line
         1 ... F10-F12 = line 4) or pair (D1-D2, D3-D4, D5-D6) keeps his baseline rank, so reordering inside a line
-        changes nobody's minutes; players who moved take the unit's remaining ranks in slot order. Then
+        changes nobody's minutes; players who moved take the unit's remaining ranks in the model's (coach) order. Then
         lineups.assign_minutes, under minutes_rule:
           "moved" (Ryan's rule, the default): a player who changed line or pair (a newly dressed player included)
             gets 100% slot minutes; everyone else keeps the 75/25 blend of slot and his own recent ice time; then
@@ -273,7 +273,11 @@ def apply_overrides(lineups, bundle, overrides=None, goalie_share=None, minutes_
             first = (int(unit[1:]) - 1) * size + 1
             keep = [r for r in members if not moved[rows.get_loc(r)]]
             free = sorted(set(range(first, first + size)) - {int(lu.loc[r, "rank"]) for r in keep})
-            mv = sorted([r for r in members if moved[rows.get_loc(r)]], key=lambda r: _slot_number(new_slot[r]))
+            # Moved players take the free ranks in the model's (coach) order, not slot order, so where you put
+            # them inside the line doesn't matter either (Franchise page); players dressed before come first
+            mv = sorted([r for r in members if moved[rows.get_loc(r)]],
+                        key=lambda r: (not base_dressed[r], -lu.loc[r, "key1"], -lu.loc[r, "key2"], -lu.loc[r, "key3"],
+                                       lu.loc[r, "playerId"]))
             for r in keep:
                 minutes_rank[r] = lu.loc[r, "rank"]
             for r, k in zip(mv, free):
@@ -368,10 +372,11 @@ def window_bundle(bundle, end, goalie_starts):
 # 4. Running the choices
 # ---------------------------------------------------------------------------
 def play(inputs, team, n_games=None, end_date=None, trade_ids=None, sit_out=(), overrides=None, goalie_share=None,
-         minutes_rule="moved", n_sims=10000, seed=0, story=False, keep_z=None):
+         minutes_rule="moved", n_sims=10000, seed=0, story=False, keep_z=None, keep_team_games=None):
     """One run with franchise choices: run_scenario on the window, with the franchise lineups. story=True keeps
     every game and every player's draw, and shifts updated players' draws by the seed (a new seed re-rolls them).
-    keep_z: keep every player's draw without the games (notebook 31's many-season progression); None = story."""
+    keep_z: keep every player's draw without the games (notebook 31's many-season progression); None = story.
+    keep_team_games: a team whose points in every simulated game to keep (Franchise page's points band)."""
     B, start = inputs["bundle"], inputs["start"]
     check_start(B, start)
     trades = SE.default_trades(B["trades"], start) if trade_ids is None else sorted(trade_ids)
@@ -381,7 +386,7 @@ def play(inputs, team, n_games=None, end_date=None, trade_ids=None, sit_out=(), 
     Bw = window_bundle(B, rng["end"], starts)
     res = SE.run_scenario(Bw, start_date=start, trade_ids=trades, sit_out=sit_out, n_sims=n_sims, seed=seed,
                           stat_lines=True, updated=inputs["updated"], lineups=lu, keep_games=story, keep_z=story if keep_z is None else keep_z,
-                          update_shift=seed if story else 0)
+                          update_shift=seed if story else 0, keep_team_games=keep_team_games)
     res.update({"range": rng, "warnings": warnings, "bundle_used": Bw, "team": team, "ratings": inputs["ratings"],
                 "minutes_rule": minutes_rule, "overrides": overrides, "goalie_share": goalie_share or {}})
     return res
@@ -538,14 +543,15 @@ def story(inputs, team, n_games=None, end_date=None, trade_ids=None, sit_out=(),
 
 
 def projection(inputs, team, n_games=None, end_date=None, trade_ids=None, sit_out=(), overrides=None, goalie_share=None,
-               minutes_rule="moved", n_sims=10000, seed=0):
+               minutes_rule="moved", n_sims=10000, seed=0, keep_team_games=None):
     """
     The same choices over n_sims seasons: the team's W, L, OTL and points over the range (average, 10th, 90th) and
     pace; for a full season, final points and playoff, division and Presidents' Trophy odds; every team's range;
     skater and goalie lines two ways (range only; season to date = real so far + range, ranges shifted by the
     real count).
     """
-    res = play(inputs, team, n_games, end_date, trade_ids, sit_out, overrides, goalie_share, minutes_rule, n_sims, seed)
+    res = play(inputs, team, n_games, end_date, trade_ids, sit_out, overrides, goalie_share, minutes_rule, n_sims, seed,
+               keep_team_games=keep_team_games)
     rec, real = _record(res)
     teams = list(res["teams"])
     rows = []

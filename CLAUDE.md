@@ -106,7 +106,7 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   players who changed LINE (F1-F3 = line 1 ... F10-F12) or PAIR (D1-D2, D3-D4, D5-D6), or weren't dressed, get
   100% slot minutes, others keep the 75/25 blend, then F/D totals rescaled; "blend" and "slot" kept for comparison.
   Minutes follow a "minutes rank" (notebook 32): unmoved players keep their baseline rank, moved ones take the
-  unit's remaining ranks in slot order, so reordering inside a line or pair changes nobody's minutes (all rules). No chemistry. Errors block (slots, duplicates, not in the team's pool, goalie <->
+  unit's remaining ranks in coach order (Franchise page; was slot order in notebook 32), so reordering inside a line or pair changes nobody's minutes (all rules). No chemistry. Errors block (slots, duplicates, not in the team's pool, goalie <->
   skater, share outside 0-1); warnings don't (< 4 centers, out of position, call-ups). Add-only options:
   run_scenario(lineups=, keep_games=, keep_z=, update_shift=) and assign_minutes(own_weight_by_player=); defaults
   checked bit for bit against the committed versions. A story passes its seed as update_shift, and so does the
@@ -147,6 +147,28 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   changed): enabled only for start >= the entry's start (date max = that start), default ON; ON = entry's real
   results + updated draws + updated bonus. OFF at dates <= the bundle's download day = the old code path exactly;
   OFF after it = the entry's real results with preseason ratings. No cache: switch hidden with a note.
+- app_pages/franchise.py: the Franchise page (local only; app.py's third nav entry; same NEEDED files check as the
+  Simulator, whose helpers it imports). Setup: team (DET), start + the Simulator's switch rules (default latest
+  results, update on), range (rest of season / next N / to a date), trades (default dated <= start), sit-outs
+  (default data/sit_out_2026-27.csv). Buttons: Play season (FR.story + BX.split_story), Simulate again (seed + 1),
+  Projection (FR.projection keep_team_games + BX.win_probabilities). Runs cached with st.cache_resource by every
+  input incl. the lineup tuple ((slot, playerId), ...; None = model lineup). Tabs: Lines (cards LW/C/RW by slot;
+  the model lineup is reordered inside lines for display, minutes unchanged; pencil = swap/replace, X = scratch +
+  replace; warnings; Update impact = paired_change vs model lineup), Calendar (month grid, story results or win %,
+  Box button -> st.dialog from BX.box_score), Season (everything summed from the split; equals the engine's
+  standings and season_lines), Progression (full-season story only; PG.load_engine cached once, ~20 s;
+  Expected changes = progression_many). main() runs under __name__ == "__main__" (tests import the module).
+  Test through app.py (AppTest + switch_page): testing the page file alone puts app_pages/ on sys.path, and then
+  `import franchise` / `import forecast` find the pages instead of src/. run_scenario(keep_team_games=team) is
+  add-only (n_sims x the team's games, int8 points), also on franchise.play/projection.
+  Review fixes: page-scoped CSS widens only this page (set_page_config stays in app.py); trades (and sit-outs > 3) in
+  expanders; fixed-height cards, one-line names with tooltips, small pencil/X (keyed popovers fr_ed_/fr_xx_); points
+  slot only after a Projection; goalies show "about N% of starts" + a starter note when the backup's OVR is higher;
+  calendar tiles are the box-score buttons (fr_box_<game_id>, border colored via .st-key-* CSS); Pace hidden for a
+  full season; Progression teams = team_now(): opening-night team, then the to_team of the latest in-effect trade
+  (Larkin MTL; Dach, Montembeault, Hage DET). Headshots: data/headshots_2026-27.csv (ignored; URLs only) from
+  edge_data.headshot_table on the saved profiles (no download); shown as CSS backgrounds over an inline SVG
+  silhouette, so a failed URL leaves the silhouette, never a broken image.
 - app_data/cards.csv: slim public card table (committed), one row per player per season, written
   by notebook 10 via player_card.export_app_table(by_season=True). Only columns the card draws;
   no raw MoneyPuck situation stats. (Notebook 09 wrote the earlier 2025-26-only version.)
