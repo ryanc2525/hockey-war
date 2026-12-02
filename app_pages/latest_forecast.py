@@ -217,9 +217,10 @@ def show_team(entries, latest):
                           "Entry": "backfilled" if e["meta"]["backfilled"] else "published"}
                          for d, e in entries.items() if team in set(e["teams"]["team"])])
     c1, c2 = st.columns(2)
-    for col, y in [(c1, "Playoff %"), (c2, "Projected points")]:
+    # Fixed y-axes, the same for every team: teams can be compared, and a small change doesn't look like a cliff
+    for col, y, domain in [(c1, "Playoff %", [0, 100]), (c2, "Projected points", [50, 130])]:
         base = alt.Chart(hist).encode(x=alt.X("entry:T", title="Games through", axis=alt.Axis(format="%b %d")),
-                                      y=alt.Y(f"{y}:Q", scale=alt.Scale(zero=False)))
+                                      y=alt.Y(f"{y}:Q", scale=alt.Scale(domain=domain)))
         chart = base.mark_line(color="#4285F4") + base.mark_point(size=70, color="#4285F4").encode(
             fill=alt.Fill("Entry:N", scale=alt.Scale(domain=["published", "backfilled"], range=["#4285F4", "transparent"])),
             tooltip=[alt.Tooltip("entry:T", title="Games through"), alt.Tooltip(f"{y}:Q", format=".1f"), "Entry"])

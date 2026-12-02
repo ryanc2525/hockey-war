@@ -139,6 +139,20 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   table + OT logistic). win_probabilities(inputs, team, ...) = chances per game averaged over the same 10,000 draws
   (+ "at projection"); check_against_runs. calendar(games, team, month, probs); season_games for projection mode.
   No periods, goal times, shots, +/-. Reserved path data/box_scores_2026-27.csv (ignored). Notebook 32 writes nothing.
+- src/xg.py + notebook 34 (expected goals, RESEARCH ONLY: nothing else uses it): NHL play-by-play
+  (api-web gamecenter/<id>/play-by-play) for 2021-22 to 2025-26 regular seasons, saved gzipped in data/pbp_raw/
+  (gitignored; resumable download_pbp, 0.3 s pause, about 80 min from scratch). build_shots = unblocked attempts
+  (shots, misses, goals), periods 1-4, shootouts out, penalty shots flagged (situation 1010/0101) and excluded;
+  coordinates turned toward the net at (+89, 0) with homeTeamDefendingSide; features only from the shot and earlier
+  events (rebound/rush clocks and score updated after a row is written; rush zones from coordinates, blue lines
+  25 ft). Shot table private in data/xg/shots_pbp.parquet (gitignored). Models: logistic (distance + angle),
+  logistic (all), one decision tree (depth chosen 3-5), LightGBM (pip; sklearn too, notebook only, not in
+  requirements.txt). Train 2021-23, choose on 2024-25, test once on 2025-26; every metric on all shots and on
+  goalie-in-net shots (the verdict's set); bootstrap by game. MoneyPuck benchmark: match_moneypuck by season, game
+  (last 5 digits), period, game second, shooter. Never publish raw play-by-play. feature_frame: a blank shot type
+  (only ever on goals) becomes "wrist" (leak guard). Result: boosting > logistic beyond noise, MoneyPuck still ahead;
+  NHL recording drifts (more attempts logged within 10 ft each season, lower goal rate there), so models trained on
+  older seasons run ~5% high on 2025-26; retraining with the newest season closes about half the gap (check 5b).
 - app_pages/latest_forecast.py: the public "Latest forecast" view, the Forecast page's first tab locally and the
   only Forecast view on the live site (forecast.py shows it before its private-file check/st.stop). Reads ONLY
   app_data/forecast/<date>/; every file passes public_forecast.check_public (allowlist + raw-stat word guard) on

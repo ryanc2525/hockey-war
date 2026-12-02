@@ -38,3 +38,7 @@ data/simulator_2026-27/
 
 # In-season forecast log (notebook 28; dated projections, private)
 data/forecast_log/
+
+# NHL play-by-play and the xG working tables (notebook 34; raw, private, rebuildable)
+data/pbp_raw/
+data/xg/
