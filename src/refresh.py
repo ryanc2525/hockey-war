@@ -530,3 +530,110 @@ def load_update_cache(cache_dir, bundle, bundle_dir):
         updated = {"playerId": f["playerId"], "z": f["z"]}
     updated["bonus"] = json.loads((d / "bonus.json").read_text())
     return Bn, updated, meta
+
+
+# ---------------------------------------------------------------------------
+# 8. MoneyPuck's two season files (automatic, with MoneyPuck's written permission, email of Dec 1, 2026)
+# ---------------------------------------------------------------------------
+# The permission covers ONLY these two files (2026-27 regular season, skaters and goalies), once a week,
+# non-commercial, with credit shown. Nothing else on MoneyPuck may be downloaded automatically without asking them
+# first. The files stay private in data/ (gitignored), like every MoneyPuck file.
+MONEYPUCK_SEASON_URL = "https://moneypuck.com/moneypuck/playerData/seasonSummary/2026/regular/{kind}.csv"
+MONEYPUCK_USER_AGENT = "hockey-war weekly refresh (non-commercial, with permission)"
+MONEYPUCK_CREDIT = "Data: MoneyPuck.com (used with permission)"
+MONEYPUCK_SEASON = 2026
+MONEYPUCK_SITUATIONS = {"all", "5on5", "5on4", "4on5", "other"}
+MONEYPUCK_MIN_ROWS = {"skaters": 1000, "goalies": 100}
+MONEYPUCK_BASIC_COLUMNS = ["playerId", "season", "name", "team", "situation", "games_played", "icetime"]
+
+
+def moneypuck_partial(path):
+    """The temporary file a download goes to first (data/skaters26-27.partial.csv: still matches data/*.csv)."""
+    path = Path(path)
+    return path.with_name(path.stem + ".partial.csv")
+
+
+def check_moneypuck_file(new_path, old_path, kind):
+    """
+    Reasons the downloaded file can't replace the old one (an empty list = it passes), and its row count.
+    It must read as a table, have every column the old file has (extra columns are fine), be the 2026 season on
+    every row with the 5 usual situations, and have at least 90% of the old file's rows (the season only adds
+    players) and at least MONEYPUCK_MIN_ROWS[kind].
+    """
+    try:
+        new = pd.read_csv(new_path)
+    except Exception as err:
+        return [f"doesn't read as a table ({err})"], None
+    required, old_rows = MONEYPUCK_BASIC_COLUMNS, 0
+    if Path(old_path).exists():
+        try:
+            old = pd.read_csv(old_path)
+            required, old_rows = list(old.columns), len(old)
+        except Exception:
+            pass                                    # an unreadable old file: fall back to the basic columns
+    problems = []
+    missing = [c for c in required if c not in new.columns]
+    if missing:
+        problems.append(f"{len(missing)} expected column(s) missing: {', '.join(missing[:6])}" + (" ..." if len(missing) > 6 else ""))
+    if "season" in new.columns and not (pd.to_numeric(new["season"], errors="coerce") == MONEYPUCK_SEASON).all():
+        problems.append(f"the season isn't {MONEYPUCK_SEASON} on every row")
+    if "situation" in new.columns and set(new["situation"].dropna().unique()) != MONEYPUCK_SITUATIONS:
+        problems.append(f"unexpected situations: {sorted(map(str, new['situation'].dropna().unique()))}")
+    floor = max(MONEYPUCK_MIN_ROWS[kind], int(0.9 * old_rows))
+    if len(new) < floor:
+        problems.append(f"only {len(new):,} rows (expected at least {floor:,})")
+    return problems, len(new)
+
+
+def download_moneypuck(targets, today=None, timeout=60, url_template=MONEYPUCK_SEASON_URL):
+    """
+    Download MoneyPuck's two season files, safely. targets = {"skaters": path, "goalies": path} (only these two).
+    - One request per file, no retries: at most 2 requests a run.
+    - Skipped if the local file was already saved today (the computer's real date, not HOCKEY_TODAY).
+    - The download goes to a .partial.csv file first, and replaces the old file (os.replace, all at once) only if
+      it arrived complete (all the bytes the server announced) and passes check_moneypuck_file.
+    - Any failure prints a WARNING and keeps the old file; it never raises, so the notebook continues. A failed
+      download's .partial.csv stays (it's gitignored and overwritten next time).
+    url_template is only for tests (local files); the real run uses MoneyPuck's address.
+    Returns one row per file: file, action, reason, rows_before, rows_after.
+    """
+    import urllib.request
+    today = today or date.today()
+    rows = []
+    for kind, path in targets.items():
+        if kind not in MONEYPUCK_MIN_ROWS:
+            raise ValueError(f"only the skaters and goalies season files may be downloaded, not '{kind}'")
+        path = Path(path)
+        before = None
+        if path.exists():
+            try:
+                before = len(pd.read_csv(path))
+            except Exception:
+                pass
+        if path.exists() and date.fromtimestamp(path.stat().st_mtime) == today:
+            rows.append({"file": path.name, "action": "skipped", "reason": "already downloaded today",
+                         "rows_before": before, "rows_after": before})
+            continue
+        tmp = moneypuck_partial(path)
+        reason = None
+        try:
+            request = urllib.request.Request(url_template.format(kind=kind), headers={"User-Agent": MONEYPUCK_USER_AGENT})
+            with urllib.request.urlopen(request, timeout=timeout) as resp:
+                announced = resp.headers.get("Content-Length")
+                data = resp.read()
+            if announced is not None and len(data) != int(announced):
+                raise ValueError(f"incomplete download: {len(data):,} of {int(announced):,} bytes")
+            tmp.write_bytes(data)
+            problems, n_new = check_moneypuck_file(tmp, path, kind)
+            if problems:
+                reason = "; ".join(problems)
+        except Exception as err:
+            reason = f"download failed ({type(err).__name__}: {err})"
+        if reason:
+            print(f"WARNING: {path.name} was not updated, the old file is kept: {reason}")
+            rows.append({"file": path.name, "action": "FAILED, kept old", "reason": reason,
+                         "rows_before": before, "rows_after": before})
+            continue
+        os.replace(tmp, path)
+        rows.append({"file": path.name, "action": "downloaded", "reason": "", "rows_before": before, "rows_after": n_new})
+    return pd.DataFrame(rows)

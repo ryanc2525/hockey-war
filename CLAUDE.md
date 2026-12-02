@@ -80,7 +80,12 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   Reruns notebook 28's update with FROZEN settings (data/forecast_log/settings.json, saved once; g0 and beta at
   full precision) and the reality scenario (start today, trades dated <= evidence date, sit-outs from
   data/sit_out_2026-27.csv). Evidence = through yesterday; HOCKEY_TODAY overrides "today" for tests. Postponed
-  games are moved into the rest of the season (84 checked). Saves data/forecast_log/<evidence date>/ (players.csv,
+  games are moved into the rest of the season (84 checked). Step 1b (refresh.download_moneypuck, add-only section 8)
+  downloads MoneyPuck's two 2026-27 season files into data/skaters26-27.csv and data/goalies26-27.csv: one request
+  each, skipped if the file is already from today, .partial.csv first, replaced (os.replace) only if complete and
+  it has every old column, season 2026, the 5 situations, >= 90% of the old rows; any failure warns and keeps the
+  old file (a failed .partial.csv stays; never deleted). See the MoneyPuck permission in Rules.
+  Saves data/forecast_log/<evidence date>/ (players.csv,
   teams.csv, metadata.json with commit, uncommitted flag, sha256 of src modules used, backfilled flag; evidence/),
   all or nothing, never overwritten. Entry 2026-11-09 = notebook 28's file converted (numbers unchanged, rest-of-
   season and team columns recomputed and listed in metadata). The bundle files are never rewritten.
@@ -227,3 +232,7 @@ plain language, one step at a time.
    - meta.json: evidence_through, run_date, backfilled, sit_out, trades_applied, settings, git_commit,
      exported, ovr_note
    Ryan allows private, temporary analysis copies in Claude's cloud workspace (never published).
+5. MoneyPuck permission (written, email reply to Ryan, Dec 1, 2026): a script may download ONLY
+   seasonSummary/2026/regular/skaters.csv and goalies.csv, once a week, non-commercial, with credit shown
+   (notebook 29 step 1b). Nothing else on MoneyPuck (shot files, other seasons, other pages) may be downloaded
+   automatically without asking MoneyPuck first. The files stay private in data/ (rule 4 unchanged).
