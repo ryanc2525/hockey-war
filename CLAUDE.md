@@ -139,6 +139,15 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   table + OT logistic). win_probabilities(inputs, team, ...) = chances per game averaged over the same 10,000 draws
   (+ "at projection"); check_against_runs. calendar(games, team, month, probs); season_games for projection mode.
   No periods, goal times, shots, +/-. Reserved path data/box_scores_2026-27.csv (ignored). Notebook 32 writes nothing.
+- app_pages/latest_forecast.py: the public "Latest forecast" view, the Forecast page's first tab locally and the
+  only Forecast view on the live site (forecast.py shows it before its private-file check/st.stop). Reads ONLY
+  app_data/forecast/<date>/; every file passes public_forecast.check_public (allowlist + raw-stat word guard) on
+  load, or its entry is skipped with a warning. Views: Standings (by division; HTML tables with a 10th-90th bar;
+  "Change since <previous entry date>"), Team (playoff % and projected points by entry, backfilled hollow; roster),
+  Players (sortable leaderboard; skaters by default; Goalies = GP + preseason OVR only, "Goalie projections aren't
+  published yet"). DIVISIONS is a constant (checked against the bundle). Imports only pandas, altair and
+  public_forecast, so it runs without data/ (tested on a copy of the repo with no data folder). Page-scoped CSS
+  widens the Forecast page to 1200 px.
 - app_pages/simulator.py: the Forecast page's Simulator tab (local only): play one season (standings with seeds,
   leaders, team stat lines, Simulate again) or run 10,000 (odds, player ranges). Reads the bundle +
   data/trades_2026-27.csv, imports season.py only after the files check (the live site has no scipy).

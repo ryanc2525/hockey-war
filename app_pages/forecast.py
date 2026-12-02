@@ -170,18 +170,32 @@ def show_table(df, columns, height=None):
 # ---------------------------------------------------------------------------
 st.title(f"Forecast: {SEASON}")
 
+# The public "Latest forecast" view comes first. It reads only the committed snapshots in app_data/forecast/, so it
+# works on the live site too; the other tabs need private files (data/) and run locally only.
+if str(ROOT) not in sys.path:
+    sys.path.append(str(ROOT))
+from app_pages.latest_forecast import show_latest
+
 if not FORECAST_PATH.exists():
-    st.info("Forecast runs locally for now. The 2026-27 ratings are built from private data that isn't on the "
-            "live site yet. The Almanac (menu at the top) works as usual.")
+    show_latest()
+    st.info("Ratings, teams and the season simulator run locally for now: they're built from private data that "
+            "isn't on the live site yet. The Almanac (menu at the top) works as usual.")
     st.stop()          # stops this page only; the Almanac page is unaffected
 
-table = load_forecast(str(FORECAST_PATH), FORECAST_PATH.stat().st_mtime)
-st.caption(f"OVR ratings and projected WAR for {(~table['prospect']).sum():,} NHL players and "
-           f"{table['prospect'].sum():,} prospects. Data: MoneyPuck.com, NHL EDGE.")
+latest_tab, player_tab, team_tab, sim_tab = st.tabs(["Latest forecast", "Players", "Teams", "Simulator"])
+with latest_tab:
+    show_latest()
 
-with st.expander("How to read this"):
-    st.markdown(
-        """
+table = load_forecast(str(FORECAST_PATH), FORECAST_PATH.stat().st_mtime)
+
+
+def ratings_intro():
+    """The OVR caption and "How to read this" (they describe the ratings, so they open the Players tab)."""
+    st.caption(f"OVR ratings and projected WAR for {(~table['prospect']).sum():,} NHL players and "
+               f"{table['prospect'].sum():,} prospects. Data: MoneyPuck.com, NHL EDGE.")
+    with st.expander("How to read this"):
+        st.markdown(
+            """
 - **OVR** is an EA NHL-style overall rating from 40 to 99, built from **projected WAR** in a full-time role.
   Replacement level (a player a team can call up for free) is **70**; the median NHL regular at his position is **80**.
 - **WAR (full-time)** is the projected wins above replacement over a full-time season: 82 games at full-time
@@ -197,11 +211,11 @@ with st.expander("How to read this"):
   player belongs to the team that holds him, and in-season trades are undone. **Status** says what he is on that
   team (NHL roster, off the active roster, AHL, unsigned draft rights, ...).
 """
-    )
+        )
 
-player_tab, team_tab, sim_tab = st.tabs(["Players", "Teams", "Simulator"])
 
 with player_tab:
+    ratings_intro()
     choice = st.selectbox(
         "Player or prospect",
         options=table.index,                 # the table is sorted by OVR, so the best players come first
