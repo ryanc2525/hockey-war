@@ -73,13 +73,14 @@ def load_headshots(headshots_mtime):
 
 
 def photo_header(row):
-    """A small strip above the card: photo, name, team, position, season. The photo is a CSS background over the
-    silhouette, so a photo that fails to load leaves the silhouette, never a broken-image icon."""
+    """A small strip above the card: photo, name, team, position, season. One image (the NHL photo, or the silhouette
+    for a player without one) as a CSS background on a gray circle, zoomed 15% and anchored to the top. A background
+    never shows a broken-image icon: if a photo fails to load, the gray circle stays."""
     url = headshots.get(int(row["playerId"]))
-    layers = (f"url({url}), " if isinstance(url, str) and url else "") + f"url({SILHOUETTE})"
+    img = url if isinstance(url, str) and url else SILHOUETTE
     return (f'<div style="display:flex; align-items:center; gap:14px; margin:4px 0 8px 0;">'
-            f'<div style="width:72px; height:72px; flex:0 0 72px; border-radius:50%; background-color:#e6e5e1; '
-            f'background-image:{layers}; background-size:cover, 70% auto; background-position:center, center bottom; '
+            f'<div style="width:72px; height:72px; flex:0 0 72px; border-radius:50%; background-color:#A5A8AC; '
+            f'background-image:url({img}); background-size:115% auto; background-position:center top; '
             f'background-repeat:no-repeat;"></div>'
             f'<div><div style="font-weight:700; font-size:1.25rem; line-height:1.2;">{row["name"]}</div>'
             f'<div style="opacity:0.7; font-size:0.9rem;">{row["team"]} &middot; {row["position"]} &middot; '

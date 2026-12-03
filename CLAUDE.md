@@ -9,8 +9,9 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
 - data/cards_<label>.csv: full card table per season (gitignored). data/cards_2025-26.csv is the
   fixed reference for notebook 10's regression check; never overwrite it.
 - notebooks/01–10: how it was built, step by step
-- app.py: Streamlit app, two pages (st.navigation; st.set_page_config only here). Never recomputes WAR
-  or calls an NHL API.
+- app.py: Streamlit app, two pages (st.navigation; st.set_page_config only here). Never recomputes WAR.
+  One live NHL API call only (Ryan's choice, Dec 2, 2026): the Latest forecast Standings' "Today" record
+  (api-web.nhle.com/v1/standings/now, st.cache_data ttl 1 hour, 5 s timeout; on failure the columns hide with a note).
   - app_pages/almanac.py (default page): search a player, pick a season, see his card. Reads app_data/ only
     (2021-22 to 2025-26). A photo strip (photo_header: photo over the silhouette as CSS backgrounds, name, team,
     position, season) sits above the card, from app_data/headshots.csv.
@@ -164,11 +165,19 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   only Forecast view on the live site (forecast.py shows it before its private-file check/st.stop). Reads ONLY
   app_data/forecast/<date>/; every file passes public_forecast.check_public (allowlist + raw-stat word guard) on
   load, or its entry is skipped with a warning. Views: Standings (by division; HTML tables with a 10th-90th bar;
-  "Change since <previous entry date>"), Team (playoff % and projected points by entry, backfilled hollow; roster),
-  Players (sortable leaderboard; skaters by default; Goalies = GP + preseason OVR only, "Goalie projections aren't
-  published yet"). DIVISIONS is a constant (checked against the bundle). Imports only pandas, altair and
-  public_forecast, so it runs without data/ (tested on a copy of the repo with no data folder). Page-scoped CSS
-  widens the Forecast page to 1200 px.
+  "How points work" note; live "Today" W-L-OTL + Pts group from the NHL standings API (see app.py above;
+  HOCKEY_STANDINGS_URL overrides it, for tests) set apart from the "Forecast (games through <date>)" group; team logos
+  from the API's own logo URL (dark/light by st.context.theme) as CSS backgrounds; "Change since <previous entry
+  date>"; hover text = title attributes from HELP), Team (playoff % by entry, backfilled hollow; points path chart:
+  solid real points by game number from app_data/simulator/updated/current/evidence/results.csv (allowlist-checked;
+  win 2, OT/SO loss 1), dashed to game 84 at projected points, shaded 10th-90th; drawn only if it ends exactly at
+  teams.csv real_gp/real_points, checked for all 32 teams; roster with "50 (40-60)" Proj G/A/P text columns,
+  pre-sorted by projected points), Players (leaderboard: So far G-A-P text, numeric Proj G/A/P + text ranges;
+  skaters by default; Goalies = GP + preseason OVR only, "Goalie projections aren't published yet"). Hover help on
+  every st.dataframe header via column_help (HELP dict, written for non-hockey fans). DIVISIONS is a constant
+  (checked against the bundle). Imports only pandas, altair, public_forecast, public_headshots, public_simulator
+  (allowlist only) and the standard library, so it runs without data/ (tested on a copy of the repo with no data
+  folder). Page-scoped CSS widens the Forecast page to 1200 px.
 - app_pages/simulator.py: the Forecast page's Simulator tab (local AND live): play one season (standings with seeds,
   leaders, team stat lines, Simulate again) or run 10,000 (odds, player ranges). Reads the bundle +
   data/trades_2026-27.csv, imports season.py only after the files check (the live site has no scipy).
@@ -226,7 +235,9 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   missing photo to a generic placeholder), else SILHOUETTE (a base64 SVG data URI). Answers remembered in
   data/headshot_checks.csv (ignored; network errors not remembered). check_public_headshots = the allowlist.
   Shown on the Almanac header, the Forecast roster and leaderboard (st.column_config.ImageColumn, sortable table
-  kept), the Franchise cards.
+  kept), the Franchise cards. The 2026-27 NHL photos are cut-outs with a transparent background, so the Almanac and
+  Franchise show ONE CSS background image (photo or silhouette, no layering) on gray #A5A8AC (the backdrop of the
+  NHL's older opaque photos), background-size 115% auto, anchored center top; a failed URL leaves the gray circle.
 - app_data/cards.csv: slim public card table (committed), one row per player per season, written
   by notebook 10 via player_card.export_app_table(by_season=True). Only columns the card draws;
   no raw MoneyPuck situation stats. (Notebook 09 wrote the earlier 2025-26-only version.)

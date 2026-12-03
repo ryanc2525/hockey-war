@@ -27,7 +27,6 @@ import sys
 from datetime import date
 from pathlib import Path
 
-from urllib.parse import quote
 
 import numpy as np
 import pandas as pd
@@ -58,8 +57,8 @@ CSS = """
 [data-testid="stMainBlockContainer"] {max-width:1400px;}
 .fr-card {background:#0B1F3A; border-bottom:4px solid #C8102E; border-radius:6px; padding:6px 10px 6px 6px;
           color:#FFFFFF; display:flex; align-items:center; gap:8px; height:66px; box-sizing:border-box;}
-.fr-photo {width:44px; height:44px; flex:0 0 44px; border-radius:50%; background-color:#1C3355;
-           background-size:cover, 70% auto; background-position:center, center bottom; background-repeat:no-repeat;}
+.fr-photo {width:44px; height:44px; flex:0 0 44px; border-radius:50%; background-color:#A5A8AC;
+           background-size:115% auto; background-position:center top; background-repeat:no-repeat;}
 .fr-text {flex:1 1 auto; min-width:0;}
 .fr-name {font-weight:800; text-transform:uppercase; font-size:0.84rem; letter-spacing:0.02em; display:block;
           white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
@@ -89,19 +88,20 @@ CSS = """
 """
 
 
-# A neutral silhouette drawn here (no external image), used under every photo: if the NHL photo loads, it covers it;
-# if the URL fails (404, no photo), the silhouette simply stays, so a card never shows a broken image.
-_SIL = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><circle cx='20' cy='15' r='8' fill='#8FA3BF'/>"
-        "<path d='M4 40c0-9 7-15 16-15s16 6 16 15z' fill='#8FA3BF'/></svg>")
-SILHOUETTE = "data:image/svg+xml;utf8," + quote(_SIL, safe="")
+# The built-in silhouette (src/public_headshots.py), for a player missing from app_data/headshots.csv. Players without
+# an NHL photo already have it in the file (each URL was checked when the file was written).
+if str(ROOT / "src") not in sys.path:
+    sys.path.append(str(ROOT / "src"))
+from public_headshots import SILHOUETTE
 HEADSHOTS_PATH = ROOT / "app_data" / "headshots.csv"     # public (src/public_headshots.py): NHL URL or a built-in silhouette
 
 
 def photo_html(url):
-    """The photo frame: the NHL photo (if we have a URL) layered over the silhouette, both as CSS backgrounds."""
-    # Unquoted url(...): the NHL URLs have no spaces or quotes, and the silhouette is fully percent-encoded
-    layers = (f"url({url}), " if isinstance(url, str) and url else "") + f"url({SILHOUETTE})"
-    return f'<div class="fr-photo" style="background-image:{layers}"></div>'
+    """The photo frame: one image (the NHL photo or the silhouette) as a CSS background on a gray circle, zoomed 15% and
+    anchored to the top. A background never shows a broken-image icon: if a photo fails, the gray circle stays."""
+    # Unquoted url(...): the NHL URLs have no spaces or quotes, and the silhouette is base64 (no spaces or quotes)
+    img = url if isinstance(url, str) and url else SILHOUETTE
+    return f'<div class="fr-photo" style="background-image:url({img})"></div>'
 
 
 @st.cache_data(show_spinner=False)

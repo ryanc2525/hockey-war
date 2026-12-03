@@ -13,14 +13,22 @@ Three views (app_pages/forecast.py calls show_latest()):
   - Players: a sortable leaderboard of projected season points (skaters; goalie projections aren't published).
 
 Only pandas, altair (it comes with Streamlit), public_forecast and public_headshots (pandas only) are imported, so
-it runs on the live site, which has no data/ folder and no scipy. The roster and leaderboard show each player's photo
+it runs on the live site, which has no data/ folder and no scipy. Two more public files are read: app_data/headshots.csv
+(photos) and the public simulator bundle's real results (app_data/simulator/updated/current/evidence/results.csv,
+for the Team view's points path), each checked against its allowlist on load. The one live call: the Standings'
+"Today" record comes from the NHL's standings API, cached for an hour (hidden with a note if the API fails). The roster and leaderboard show each player's photo
 from app_data/headshots.csv (checked on load like the snapshots); a player without a photo gets the silhouette.
 """
 
+import html
 import json
+import os
+import re
 import sys
-from datetime import date
+import urllib.request
+from datetime import date, datetime, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import streamlit as st
@@ -28,6 +36,12 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parent.parent            # the project folder (this file is in app_pages/)
 SNAP_ROOT = ROOT / "app_data" / "forecast"
 HEADSHOTS_PATH = ROOT / "app_data" / "headshots.csv"   # NHL photo URL or the silhouette
+RESULTS_PATH = ROOT / "app_data" / "simulator" / "updated" / "current" / "evidence" / "results.csv"   # real scores
+RESULTS_KEY = "updated/current/evidence/results.csv"   # its name in public_simulator's allowlist
+STANDINGS_URL = os.environ.get("HOCKEY_STANDINGS_URL") or "https://api-web.nhle.com/v1/standings/now"
+EASTERN = ZoneInfo("America/New_York")
+GAMES = 84                                              # games per team in 2026-27
+LOGO_RE = re.compile(r"^https://assets\.nhle\.com/logos/nhl/svg/[A-Z]{3}(_[a-z]+)?_(light|dark)\.svg$")   # e.g. WSH_secondary_light
 GITHUB_URL = "https://github.com/ryanc2525/hockey-war/tree/main/app_data/forecast"
 DEFAULT_TEAM = "DET"
 CREDIT = "Player stats from MoneyPuck.com and the NHL."
@@ -54,6 +68,10 @@ CSS = """
 .lf-bar .rng {position:absolute; top:3px; height:6px; border-radius:3px; background:rgba(66,133,244,0.45);}
 .lf-bar .avg {position:absolute; top:0; width:2px; height:12px; background:currentColor;}
 .lf-up {color:#2E9E44; font-weight:700;} .lf-down {color:#E0453A; font-weight:700;} .lf-flat {opacity:0.5;}
+.lf-table th[title] {cursor:help; text-decoration:underline dotted rgba(128,128,128,0.6); text-underline-offset:3px;}
+.lf-logo {display:inline-block; width:20px; height:20px; margin-right:6px; vertical-align:middle;
+          background-size:contain; background-repeat:no-repeat; background-position:center;}
+.lf-live {background:rgba(66,133,244,0.08);}           /* the live "Today" columns, set apart from the forecast */
 </style>
 """
 
@@ -95,7 +113,137 @@ def photos(ids):
     return ids.map(shots).fillna(_ph().SILHOUETTE)
 
 
-PHOTO = {"Photo": st.column_config.ImageColumn("", width="small")}
+PHOTO = {"Photo": st.column_config.ImageColumn("", width="small", help="The player's NHL photo")}
+
+# Hover descriptions, written for readers who don't follow hockey
+HELP = {
+    "Record": "Wins, regulation losses and overtime or shootout losses (W-L-OTL) in the real NHL standings right now",
+    "Pts": "Points in the real NHL standings right now",
+    "GP": "Games played",
+    "Points so far": "Points earned in the games played so far (as of the forecast date)",
+    "Projected points": "Average final points over the simulated seasons (real points so far + the simulated rest)",
+    "10th to 90th": "8 simulated seasons in 10 end between these point totals",
+    "Playoffs": "Odds this team makes the playoffs (top 3 in its division or one of 2 wild cards in its conference)",
+    "Division": "Odds this team finishes first in its division",
+    "Presidents'": "Odds this team wins the Presidents' Trophy, given to the team with the most regular-season points",
+    "Points change": "Change in projected final points since the previous weekly forecast",
+    "Playoff % change": "Change in playoff odds since the previous weekly forecast, in percentage points",
+    "Player": "Player name",
+    "Goalie": "Goalie name",
+    "Team": "The player's team",
+    "Pos": "Position: C center, L left wing, R right wing, D defenseman, G goalie",
+    "Age": "Age this season",
+    "Preseason OVR": "Overall rating before the season (higher is better), from this site's model",
+    "G": "Goals scored so far this season",
+    "A": "Assists so far this season",
+    "P": "Points so far this season (goals + assists)",
+    "So far": "Goals, assists and points so far this season (G-A-P)",
+    "Proj G": "Projected total goals at the end of the season (real so far + the simulated rest)",
+    "Proj A": "Projected total assists at the end of the season (real so far + the simulated rest)",
+    "Proj P": "Projected total points (goals + assists) at the end of the season",
+    "G range": "8 simulated seasons in 10 end between these goal totals",
+    "A range": "8 simulated seasons in 10 end between these assist totals",
+    "P range": "8 simulated seasons in 10 end between these point totals",
+    "P/60 preseason": "Points per 60 minutes on the ice, as projected before the season",
+    "P/60 updated": "Points per 60 minutes on the ice, updated with this season's real goals and assists",
+}
+
+
+def column_help(df, numbers=(), one_decimal=()):
+    """st.dataframe column settings: the photo column plus a hover description on every other header.
+    numbers: right-aligned number columns; one_decimal: numbers always shown with one decimal (54.0, not 54)."""
+    cfg = dict(PHOTO)
+    for c in df.columns:
+        if c == "Photo":
+            continue
+        tip = HELP.get(c) or HELP.get(c.split(" (")[0])
+        if c in one_decimal:
+            cfg[c] = st.column_config.NumberColumn(c, help=tip, format="%.1f")
+        elif c in numbers:
+            cfg[c] = st.column_config.NumberColumn(c, help=tip)
+        else:
+            cfg[c] = st.column_config.Column(c, help=tip)
+    return cfg
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def live_standings(url):
+    """
+    Today's real record for every team, from the NHL's standings API: {"teams": {abbrev: {w, l, otl, pts, gp, logo}},
+    "fetched": UTC time}. Cached for an hour, so the NHL is asked at most once an hour for everyone. A failure raises
+    (Streamlit doesn't cache errors), so the next page load tries again.
+    """
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (hockey-war Streamlit app)"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        data = json.load(r)
+    teams = {}
+    for x in data["standings"]:
+        abbrev = str(x["teamAbbrev"]["default"])
+        if not re.fullmatch(r"[A-Z]{3}", abbrev):
+            continue
+        logo = str(x.get("teamLogo") or "")
+        teams[abbrev] = {"w": int(x["wins"]), "l": int(x["losses"]), "otl": int(x["otLosses"]),
+                         "pts": int(x["points"]), "gp": int(x["gamesPlayed"]),
+                         "logo": logo if LOGO_RE.match(logo) else ""}
+    if len(teams) < 32:
+        raise ValueError(f"the NHL standings had {len(teams)} teams")
+    return {"teams": teams, "fetched": datetime.now(timezone.utc).isoformat()}
+
+
+def today_record():
+    """live_standings(), or None if the NHL can't be reached right now."""
+    try:
+        return live_standings(STANDINGS_URL)
+    except Exception:
+        return None
+
+
+def fetched_label(iso):
+    """'2026-12-03T00:46:00+00:00' -> 'Dec 2, 7:46 PM ET'."""
+    t = datetime.fromisoformat(iso).astimezone(EASTERN)
+    return f"{t:%b} {t.day}, {t.hour % 12 or 12}:{t:%M} {'AM' if t.hour < 12 else 'PM'} ET"
+
+
+def logo_html(team, live):
+    """A small team logo (the NHL's own SVG, dark or light to match the theme) as a CSS background: if it fails to
+    load, it's just blank space. None when the live standings aren't available."""
+    url = live["teams"].get(team, {}).get("logo", "") if live else ""
+    if not url:
+        return ""
+    try:
+        dark = st.context.theme.type == "dark"
+    except Exception:
+        dark = False
+    if dark:
+        url = url.replace("_light.svg", "_dark.svg")
+    return f"<span class='lf-logo' style='background-image:url({url})'></span>"
+
+
+@st.cache_data(show_spinner=False)
+def load_results(stamp):
+    """The public simulator bundle's real game results (game_id, date, home, away, scores, last_period, final),
+    checked against public_simulator's allowlist. None if the file is missing or fails the check."""
+    if not RESULTS_PATH.exists():
+        return None
+    _pf()
+    import public_simulator as PS
+    try:
+        r = pd.read_csv(RESULTS_PATH)
+        PS.check_names(r.columns, PS.CSV_COLS[RESULTS_KEY], RESULTS_KEY)
+    except (ValueError, OSError):
+        return None
+    return r
+
+
+def points_path(results, team, through):
+    """A team's real points after each game, game by game, through a date (win 2, OT or shootout loss 1)."""
+    r = results[(results["final"].astype(bool)) & (results["date"] <= through)
+                & ((results["home"] == team) | (results["away"] == team))].sort_values(["date", "game_id"])
+    home = r["home"] == team
+    mine = r["home_goals"].where(home, r["away_goals"])
+    theirs = r["away_goals"].where(home, r["home_goals"])
+    pts = (mine > theirs) * 2 + ((mine < theirs) & r["last_period"].isin(["OT", "SO"])) * 1
+    return pd.DataFrame({"Game": range(len(r) + 1), "Points": [0] + pts.cumsum().astype(int).tolist()})
 PHOTO_ROW = 42                                           # rows tall enough to see a face
 
 
@@ -177,7 +325,7 @@ def show_latest():
 
     standings_tab, team_tab, players_tab = st.tabs(["Standings", "Team", "Players"])
     with standings_tab:
-        show_standings(E, entries[prev] if prev else None, prev)
+        show_standings(E, entries[prev] if prev else None, prev, latest)
     with team_tab:
         show_team(entries, latest)
     with players_tab:
@@ -203,14 +351,31 @@ def show_latest():
 """)
 
 
-def show_standings(E, P, prev):
+def _th(label, cls="", span=1):
+    """A header cell with its hover description (title attribute)."""
+    tip = HELP.get(label, "")
+    attrs = (f" class='{cls}'" if cls else "") + (f" colspan='{span}'" if span > 1 else "")
+    attrs += f" title=\"{html.escape(tip, quote=True)}\"" if tip else ""
+    return f"<th{attrs}>{html.escape(label)}</th>"
+
+
+def show_standings(E, P, prev, latest):
     t = E["teams"].set_index("team")
     old = P["teams"].set_index("team") if P is not None else None
+    live = today_record()
     lo, hi = float(t["points_p10"].min()) - 5, float(t["points_p90"].max()) + 5     # one points scale for every bar
-    since = f"since {short(prev)}" if prev else ""
+    st.caption("**How points work:** a win is worth 2 points, an overtime or shootout loss 1, a regulation loss 0. "
+               "Teams are ranked by points.")
+    if live:
+        st.caption(f"**Today** is the NHL's real standings, fetched {fetched_label(live['fetched'])} (refreshed at most "
+                   f"once an hour). **Forecast** columns are from the weekly forecast, built from games through "
+                   f"{nice(latest)}, so its games played and points so far can trail today's.")
+    else:
+        st.caption("Today's records couldn't be loaded from the NHL right now, so only the forecast is shown "
+                   f"(games through {nice(latest)}).")
     st.caption("Projected points: the average over the simulated seasons. The bar runs from the 10th to the 90th "
-               "percentile (8 seasons in 10 land inside it); the tick is the average."
-               + (f" Changes are since the previous entry, games through {nice(prev)}." if prev else ""))
+               "percentile (8 seasons in 10 land inside it); the tick is the average. Hover over a column name for "
+               "what it means." + (f" Changes are since the previous entry, games through {nice(prev)}." if prev else ""))
     for conf, divs in [("Eastern", ["Atlantic", "Metropolitan"]), ("Western", ["Central", "Pacific"])]:
         st.markdown(f"**{conf} Conference**")
         for div in divs:
@@ -225,19 +390,69 @@ def show_standings(E, P, prev):
                        f"<span class='avg' style='left:{avg:.1f}%'></span></span>")
                 dp = r["points"] - old.loc[team, "points"] if old is not None and team in old.index else float("nan")
                 dpo = r["playoff_pct"] - old.loc[team, "playoff_pct"] if old is not None and team in old.index else float("nan")
-                rows.append(f"<tr><td class='l lf-team'>{team}</td><td>{int(r['real_gp'])}</td><td>{int(r['real_points'])}</td>"
+                today = ""
+                if live:
+                    rec = live["teams"].get(team)
+                    today = (f"<td class='lf-live'>{rec['w']}-{rec['l']}-{rec['otl']}</td><td class='lf-live'><b>{rec['pts']}</b></td>"
+                             if rec else "<td class='lf-live'>-</td><td class='lf-live'>-</td>")
+                rows.append(f"<tr><td class='l lf-team'>{logo_html(team, live)}{team}</td>{today}"
+                            f"<td>{int(r['real_gp'])}</td><td>{int(r['real_points'])}</td>"
                             f"<td><b>{r['points']:.1f}</b></td><td class='l'>{bar} {r['points_p10']:.0f}-{r['points_p90']:.0f}</td>"
                             f"<td>{r['playoff_pct']:.1f}%</td><td>{r['division_pct']:.1f}%</td><td>{r['presidents_pct']:.1f}%</td>"
                             + (f"<td>{_arrow(dp, 1)}</td><td>{_arrow(dpo, 1, ' pts')}</td>" if old is not None else "")
                             + "</tr>")
-            group = (f"<tr><th colspan='8'></th><th class='grp' colspan='2'>Change {since}</th></tr>"
-                     if old is not None else "")
-            head = (group + "<tr><th class='l'>" + div + "</th><th>GP</th><th>Points so far</th><th>Projected points</th>"
-                    "<th class='l'>10th to 90th</th><th>Playoffs</th><th>Division</th><th>Presidents'</th>"
-                    + ("<th>Points</th><th>Playoff %</th>" if old is not None else "") + "</tr>")
-            widths = [7, 5, 9, 10, 21, 8, 8, 9] + ([10, 13] if old is not None else [])
-            cols = "<colgroup>" + "".join(f"<col style='width:{w}%'>" for w in widths) + "</colgroup>"
-            st.markdown(f"<table class='lf-table'>{cols}{head}{''.join(rows)}</table>", unsafe_allow_html=True)
+            group = ("<tr><th></th>"
+                     + (f"<th class='grp lf-live' colspan='2'>Today (NHL, {fetched_label(live['fetched'])})</th>" if live else "")
+                     + f"<th class='grp' colspan='7'>Forecast (games through {short(latest)})</th>"
+                     + (f"<th class='grp' colspan='2'>Change since {short(prev)}</th>" if old is not None else "")
+                     + "</tr>")
+            head = ("<tr><th class='l'>" + div + "</th>"
+                    + (_th("Record", "lf-live") + _th("Pts", "lf-live") if live else "")
+                    + "".join(_th(x) for x in ["GP", "Points so far", "Projected points"]) + _th("10th to 90th", "l")
+                    + "".join(_th(x) for x in ["Playoffs", "Division", "Presidents'"])
+                    + (_th("Points change").replace(">Points change<", ">Points<")
+                       + _th("Playoff % change").replace(">Playoff % change<", ">Playoff %<") if old is not None else "")
+                    + "</tr>")
+            widths = ([9] + ([8, 5] if live else []) + [4, 7, 10, 17, 7, 7, 8] + ([7, 10] if old is not None else []))
+            total = sum(widths)
+            cols = "<colgroup>" + "".join(f"<col style='width:{w / total * 100:.1f}%'>" for w in widths) + "</colgroup>"
+            st.markdown(f"<table class='lf-table'>{cols}{group}{head}{''.join(rows)}</table>", unsafe_allow_html=True)
+
+
+def path_chart(team, row, through):
+    """
+    The team's season path: real points by game number (solid), then a dashed line to game 84 at the projected final
+    points, with the 10th-90th range shaded. The real line is drawn only if it ends exactly at the snapshot's games
+    played and points so far; otherwise just the projection, with a note.
+    """
+    import altair as alt
+    gp, real, proj = int(row["real_gp"]), int(row["real_points"]), float(row["points"])
+    results = load_results(RESULTS_PATH.stat().st_mtime if RESULTS_PATH.exists() else 0)
+    path = points_path(results, team, through) if results is not None else None
+    ok = path is not None and len(path) - 1 == gp and int(path["Points"].iloc[-1]) == real
+    band = pd.DataFrame({"Game": [gp, GAMES], "low": [real, float(row["points_p10"])], "high": [real, float(row["points_p90"])]})
+    ahead = pd.DataFrame({"Game": [gp, GAMES], "Points": [real, proj]})
+    top = max(130, float(row["points_p90"]) + 5)
+    x = alt.X("Game:Q", title="Game number", scale=alt.Scale(domain=[0, GAMES]))
+    y_scale = alt.Scale(domain=[0, top])
+    layers = [
+        alt.Chart(band).mark_area(color="#4285F4", opacity=0.3).encode(
+            x=x, y=alt.Y("low:Q", title="Points", scale=y_scale), y2="high:Q",
+            tooltip=[alt.Tooltip("Game:Q"), alt.Tooltip("low:Q", title="10th", format=".0f"),
+                     alt.Tooltip("high:Q", title="90th", format=".0f")]),
+        alt.Chart(ahead).mark_line(color="#4285F4", strokeDash=[6, 4], strokeWidth=2).encode(x=x, y=alt.Y("Points:Q", scale=y_scale)),
+        alt.Chart(ahead.tail(1)).mark_point(color="#4285F4", size=60, filled=True).encode(
+            x=x, y=alt.Y("Points:Q", scale=y_scale),
+            tooltip=[alt.Tooltip("Points:Q", title="Projected final points", format=".1f")]),
+    ]
+    if ok:
+        layers.append(alt.Chart(path).mark_line(color="#4285F4", strokeWidth=2.5).encode(
+            x=x, y=alt.Y("Points:Q", scale=y_scale),
+            tooltip=[alt.Tooltip("Game:Q"), alt.Tooltip("Points:Q", title="Real points")]))
+    else:
+        layers.append(alt.Chart(ahead.head(1)).mark_point(color="#4285F4", size=60, filled=True).encode(
+            x=x, y=alt.Y("Points:Q", scale=y_scale), tooltip=[alt.Tooltip("Points:Q", title="Real points so far")]))
+    return alt.layer(*layers).properties(height=220), ok
 
 
 def show_team(entries, latest):
@@ -245,40 +460,51 @@ def show_team(entries, latest):
     teams = sorted(entries[latest]["teams"]["team"])
     team = st.selectbox("Team", teams, index=teams.index(DEFAULT_TEAM), key="lf_team")
     hist = pd.DataFrame([{"entry": pd.Timestamp(d), "Playoff %": e["teams"].set_index("team").loc[team, "playoff_pct"],
-                          "Projected points": e["teams"].set_index("team").loc[team, "points"],
                           "Entry": "backfilled" if e["meta"]["backfilled"] else "published"}
                          for d, e in entries.items() if team in set(e["teams"]["team"])])
     c1, c2 = st.columns(2)
-    # Fixed y-axes, the same for every team: teams can be compared, and a small change doesn't look like a cliff
-    for col, y, domain in [(c1, "Playoff %", [0, 100]), (c2, "Projected points", [50, 130])]:
-        base = alt.Chart(hist).encode(x=alt.X("entry:T", title="Games through", axis=alt.Axis(format="%b %d")),
-                                      y=alt.Y(f"{y}:Q", scale=alt.Scale(domain=domain)))
-        chart = base.mark_line(color="#4285F4") + base.mark_point(size=70, color="#4285F4").encode(
-            fill=alt.Fill("Entry:N", scale=alt.Scale(domain=["published", "backfilled"], range=["#4285F4", "transparent"])),
-            tooltip=[alt.Tooltip("entry:T", title="Games through"), alt.Tooltip(f"{y}:Q", format=".1f"), "Entry"])
-        col.markdown(f"**{team}: {y.lower()} by entry**")
-        col.altair_chart(chart.properties(height=220), width="stretch")
-    st.caption("One point per weekly entry. Hollow points are backfilled (rebuilt later from the same evidence).")
+    # Playoff odds by entry: a fixed 0-100 axis, the same for every team
+    base = alt.Chart(hist).encode(x=alt.X("entry:T", title="Games through", axis=alt.Axis(format="%b %d")),
+                                  y=alt.Y("Playoff %:Q", scale=alt.Scale(domain=[0, 100])))
+    chart = base.mark_line(color="#4285F4") + base.mark_point(size=70, color="#4285F4").encode(
+        fill=alt.Fill("Entry:N", scale=alt.Scale(domain=["published", "backfilled"], range=["#4285F4", "transparent"])),
+        tooltip=[alt.Tooltip("entry:T", title="Games through"), alt.Tooltip("Playoff %:Q", format=".1f"), "Entry"])
+    c1.markdown(f"**{team}: playoff % by entry**")
+    c1.altair_chart(chart.properties(height=220), width="stretch")
+    row = entries[latest]["teams"].set_index("team").loc[team]
+    path, ok = path_chart(team, row, latest)
+    c2.markdown(f"**{team}: points path** (real through {short(latest)}, then projected)")
+    c2.altair_chart(path, width="stretch")
+    c1.caption("One point per weekly entry. Hollow points are backfilled (rebuilt later from the same evidence).")
+    c2.caption(f"Solid: real points after each game. Dashed: from today to game {GAMES} at the projected "
+               f"{row['points']:.1f} points; the shaded band holds 8 simulated seasons in 10."
+               + ("" if ok else " (The game-by-game real results for this date aren't available, so only the "
+                                "projection is drawn.)"))
 
     p = entries[latest]["players"]
     r = p[(p["team"] == team) & (p["position"] != "G")].sort_values("season_p", ascending=False)
-    rng = lambda c: r[f"{c}_p10"].round().astype("Int64").astype(str) + "-" + r[f"{c}_p90"].round().astype("Int64").astype(str)
-    show = pd.DataFrame({"Photo": photos(r["playerId"]), "Player": r["name"], "Pos": r["position"], "Age": r["age"].round().astype("Int64"),
-                         "Preseason OVR": r["ovr"], "GP": r["gp"], "G": r["g"], "A": r["a"], "P": r["g"] + r["a"],
-                         "Proj G": r["season_g"].round(1), "G range": rng("season_g"),
-                         "Proj A": r["season_a"].round(1), "A range": rng("season_a"),
-                         "Proj P": r["season_p"].round(1), "P range": rng("season_p"),
+    combo = lambda c: (r[c].round().astype("Int64").astype(str) + " (" + r[f"{c}_p10"].round().astype("Int64").astype(str)
+                       + "-" + r[f"{c}_p90"].round().astype("Int64").astype(str) + ")")
+    show = pd.DataFrame({"Photo": photos(r["playerId"]), "Player": r["name"], "Pos": r["position"],
+                         "Age": r["age"].round().astype("Int64"), "Preseason OVR": r["ovr"], "GP": r["gp"],
+                         "G": r["g"], "A": r["a"], "P": r["g"] + r["a"],
+                         "Proj G": combo("season_g"), "Proj A": combo("season_a"), "Proj P": combo("season_p"),
                          "P/60 preseason": r["pre_p60"].round(2), "P/60 updated": r["upd_p60"].round(2)})
     st.markdown(f"**{team} skaters** (as of games through {nice(latest)})")
-    st.dataframe(show, hide_index=True, width="stretch", column_config=PHOTO, row_height=PHOTO_ROW)
-    st.caption("GP, G, A, P: real games so far. Proj: the projected full season (real so far + the simulated rest), "
-               "with its 10th to 90th range. P/60: points per 60 minutes, preseason vs. updated with this season's games.")
+    st.dataframe(show, hide_index=True, width="stretch", row_height=PHOTO_ROW,
+                 column_config=column_help(show, numbers=["Age", "Preseason OVR", "GP", "G", "A", "P",
+                                                          "P/60 preseason", "P/60 updated"]))
+    st.caption("G, A, P: real goals, assists and points so far. Proj: \"50 (40-60)\" means a projected 50 by the end of "
+               "the season, with 8 simulated seasons in 10 between 40 and 60. The table is sorted by projected points; "
+               "the Proj columns are text, so clicking their headers sorts them as text, not by number. P/60: points "
+               "per 60 minutes, preseason vs. updated with this season's games. Hover over a column name for more.")
     g = p[(p["team"] == team) & (p["position"] == "G")].sort_values("gp", ascending=False)
     if len(g):
         st.markdown(f"**{team} goalies**")
-        st.dataframe(pd.DataFrame({"Photo": photos(g["playerId"]), "Goalie": g["name"], "Age": g["age"].round().astype("Int64"),
-                                   "Preseason OVR": g["ovr"], "GP": g["gp"]}), hide_index=True, width="stretch",
-                     column_config=PHOTO, row_height=PHOTO_ROW)
+        gt = pd.DataFrame({"Photo": photos(g["playerId"]), "Goalie": g["name"], "Age": g["age"].round().astype("Int64"),
+                           "Preseason OVR": g["ovr"], "GP": g["gp"]})
+        st.dataframe(gt, hide_index=True, width="stretch", row_height=PHOTO_ROW,
+                     column_config=column_help(gt, numbers=["Age", "Preseason OVR", "GP"]))
         st.caption("Goalie projections aren't published yet.")
 
 
@@ -298,14 +524,23 @@ def show_players(E):
     if pos == "Goalies":
         st.caption("Goalie projections aren't published yet.")
         d = d.sort_values(["gp", "ovr"], ascending=False)
-        st.dataframe(pd.DataFrame({"Photo": photos(d["playerId"]), "Player": d["name"], "Team": d["team"],
-                                   "Preseason OVR": d["ovr"], "GP": d["gp"]}),
-                     hide_index=True, width="stretch", height=560, column_config=PHOTO, row_height=PHOTO_ROW)
+        gt = pd.DataFrame({"Photo": photos(d["playerId"]), "Player": d["name"], "Team": d["team"],
+                           "Preseason OVR": d["ovr"], "GP": d["gp"]})
+        st.dataframe(gt, hide_index=True, width="stretch", height=560, row_height=PHOTO_ROW,
+                     column_config=column_help(gt, numbers=["Preseason OVR", "GP"]))
         return
     d = d.sort_values("season_p", ascending=False)
-    table = pd.DataFrame({"Photo": photos(d["playerId"]), "Player": d["name"], "Team": d["team"], "Pos": d["position"], "Preseason OVR": d["ovr"],
-                          "GP": d["gp"], "P so far": d["g"] + d["a"], "Proj P": d["season_p"].round(1),
-                          "P 10th": d["season_p_p10"].round().astype("Int64"), "P 90th": d["season_p_p90"].round().astype("Int64")})
-    st.caption(f"{len(table):,} players. Click a column header to sort. Proj P = real points so far + the simulated "
-               "rest; 10th and 90th: 8 seasons in 10 land between them.")
-    st.dataframe(table, hide_index=True, width="stretch", height=560, column_config=PHOTO, row_height=PHOTO_ROW)
+    rng = lambda c: (d[f"{c}_p10"].round().astype("Int64").astype(str) + "-"
+                     + d[f"{c}_p90"].round().astype("Int64").astype(str))
+    so_far = d["g"].astype(str) + "-" + d["a"].astype(str) + "-" + (d["g"] + d["a"]).astype(str)
+    table = pd.DataFrame({"Photo": photos(d["playerId"]), "Player": d["name"], "Team": d["team"], "Pos": d["position"],
+                          "Preseason OVR": d["ovr"], "GP": d["gp"], "So far": so_far,
+                          "Proj G": d["season_g"].round(1), "G range": rng("season_g"),
+                          "Proj A": d["season_a"].round(1), "A range": rng("season_a"),
+                          "Proj P": d["season_p"].round(1), "P range": rng("season_p")})
+    st.caption(f"{len(table):,} players, sorted by projected points. Click a column header to sort. So far: real goals, "
+               "assists and points (G-A-P). Proj: the projected season total (real so far + the simulated rest); "
+               "range: 8 simulated seasons in 10 end inside it. Hover over a column name for more.")
+    st.dataframe(table, hide_index=True, width="stretch", height=560, row_height=PHOTO_ROW,
+                 column_config=column_help(table, numbers=["Preseason OVR", "GP"],
+                                           one_decimal=["Proj G", "Proj A", "Proj P"]))
