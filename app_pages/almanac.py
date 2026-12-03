@@ -27,10 +27,12 @@ importlib.reload(player_card)               # pick up pushed changes to src/ wit
 importlib.reload(compare)                   # after player_card, because compare imports from it
 from player_card import draw_card
 from compare import compare_rows, compare_notes, compare_html
+from public_headshots import SILHOUETTE                  # the built-in silhouette (no photo)
 
 CARDS_PATH = ROOT / "app_data" / "cards.csv"
 SHOT_GRID_PATH = ROOT / "app_data" / "shot_grid.csv"        # pre-counted 5 ft cells (notebook 12)
 SHOT_TOTALS_PATH = ROOT / "app_data" / "shot_totals.csv"    # unblocked shots and goals per player-season
+HEADSHOTS_PATH = ROOT / "app_data" / "headshots.csv"        # NHL photo URL or the silhouette (notebook 29)
 
 
 def mtime(path):
@@ -60,6 +62,28 @@ def load_shot_grid(grid_mtime):
     """Shot-map cells indexed by (playerId, season), so one player-season's rows are a quick lookup.
     grid_mtime is part of the cache key (see load_cards)."""
     return pd.read_csv(SHOT_GRID_PATH).set_index(["playerId", "season"]).sort_index()
+
+
+@st.cache_data
+def load_headshots(headshots_mtime):
+    """playerId -> NHL photo URL (or the built-in silhouette). Empty if the file isn't there."""
+    if not HEADSHOTS_PATH.exists():
+        return {}
+    return pd.read_csv(HEADSHOTS_PATH).set_index("playerId")["headshot"].to_dict()
+
+
+def photo_header(row):
+    """A small strip above the card: photo, name, team, position, season. The photo is a CSS background over the
+    silhouette, so a photo that fails to load leaves the silhouette, never a broken-image icon."""
+    url = headshots.get(int(row["playerId"]))
+    layers = (f"url({url}), " if isinstance(url, str) and url else "") + f"url({SILHOUETTE})"
+    return (f'<div style="display:flex; align-items:center; gap:14px; margin:4px 0 8px 0;">'
+            f'<div style="width:72px; height:72px; flex:0 0 72px; border-radius:50%; background-color:#e6e5e1; '
+            f'background-image:{layers}; background-size:cover, 70% auto; background-position:center, center bottom; '
+            f'background-repeat:no-repeat;"></div>'
+            f'<div><div style="font-weight:700; font-size:1.25rem; line-height:1.2;">{row["name"]}</div>'
+            f'<div style="opacity:0.7; font-size:0.9rem;">{row["team"]} &middot; {row["position"]} &middot; '
+            f'{row["season_label"]}</div></div></div>')
 
 
 def shot_rows(player_id, season):
@@ -99,6 +123,7 @@ st.caption("2021-22 to 2025-26 NHL skaters. Type a name to search. Data: MoneyPu
 
 cards, players = load_cards(mtime(CARDS_PATH), mtime(SHOT_TOTALS_PATH))
 shot_grid = load_shot_grid(mtime(SHOT_GRID_PATH))
+headshots = load_headshots(mtime(HEADSHOTS_PATH) if HEADSHOTS_PATH.exists() else 0)
 
 a = pick("a", "Player")
 if a is None:
@@ -118,6 +143,7 @@ else:
                 show_card = False
     if show_card:
         with card_slot:
+            st.markdown(photo_header(a), unsafe_allow_html=True)
             fig = draw_card(a, a["season_label"],       # edge=None: uses the saved EDGE columns in the CSV
                             shot_grid=shot_rows(int(a["playerId"]), int(a["season"])))
             st.pyplot(fig)

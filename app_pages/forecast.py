@@ -1,10 +1,11 @@
 """
 Forecast page: 2026-27 OVR ratings and projections for every NHL player and prospect, and the season simulator.
 Three tabs: Players (one player's rating, and a leaderboard), Teams (a team's roster and system) and Simulator
-(app_pages/simulator.py: play the season once or 10,000 times).
+(app_pages/simulator.py: play the season once or many times).
 
 Reads one file, data/forecast_table_2026-27.csv (written by notebook 20). data/ is gitignored, so the live
-site doesn't have it; then this page shows a short message and stops, and the Almanac page keeps working.
+site doesn't have it: there the page shows the Latest forecast (app_data/forecast/) and the Simulator (the public
+bundle in app_data/simulator/), with a note that Players and Teams run locally.
 
 To test with a different file (or a missing one), set the environment variable HOCKEY_FORECAST_TABLE:
     HOCKEY_FORECAST_TABLE=/nonexistent.csv /opt/anaconda3/envs/hockey/bin/python -m streamlit run app.py
@@ -177,9 +178,15 @@ if str(ROOT) not in sys.path:
 from app_pages.latest_forecast import show_latest
 
 if not FORECAST_PATH.exists():
-    show_latest()
-    st.info("Ratings, teams and the season simulator run locally for now: they're built from private data that "
-            "isn't on the live site yet. The Almanac (menu at the top) works as usual.")
+    # The live site: the two views built from public files only (app_data/)
+    latest_tab, sim_tab = st.tabs(["Latest forecast", "Simulator"])
+    with latest_tab:
+        show_latest()
+        st.info("Player ratings and team rosters run locally for now: they're built from private data that isn't "
+                "on the live site. The Simulator tab and the Almanac (menu at the top) work here.")
+    with sim_tab:
+        from app_pages.simulator import show_simulator
+        show_simulator()
     st.stop()          # stops this page only; the Almanac page is unaffected
 
 latest_tab, player_tab, team_tab, sim_tab = st.tabs(["Latest forecast", "Players", "Teams", "Simulator"])

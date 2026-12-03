@@ -1,0 +1,42 @@
+{
+ "evidence_through": "2026-11-30",
+ "start": "2026-12-01",
+ "version": "whole",
+ "trades_applied": [
+  "T1",
+  "T2",
+  "T3",
+  "T4",
+  "T5",
+  "T6",
+  "T7",
+  "T8",
+  "T9",
+  "W1",
+  "W2",
+  "W3",
+  "W4",
+  "W5"
+ ],
+ "sit_out": [
+  8482762
+ ],
+ "seed": 28,
+ "n_sims": 10000,
+ "built": "2026-12-01T13:25:53",
+ "draws": {
+  "players": 1348,
+  "per_player": 4000,
+  "dtype": "float64",
+  "encoding": "unique values + uint16 index (lossless)"
+ },
+ "bundle_sha256": {
+  "players.csv": "65080309dd7a20403f1134e619efb5ae58bf05ad84610b9085763147e45c5a2c",
+  "schedule.csv": "166084360f6c35ef5ad4f3f7d9a92426475dcae411ac6a4a153164008698d6f3",
+  "settings.json": "a4f91f7ba1dd58b7572cec0c42e63bb88c79f35d1b3e9b53d5830801f25fe0da",
+  "scoring.csv": "069266f1ea1449f97b1c42b87651951bc751d920876256853ec5aacf04ca0311",
+  "scoring.json": "eabc3cec4f53b1d43f3e4ab62c8091305956e651502d351e1c817a2655e96b04"
+ },
+ "exported": "2026-12-02T16:05:46",
+ "ice_time": "Players' minutes, coach scores and the league's minutes by lineup rank are rebuilt from the NHL's own ice time (avgToi in the NHL player profiles)."
+}

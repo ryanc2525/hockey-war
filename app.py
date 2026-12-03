@@ -3,12 +3,14 @@ Hockey WAR app: three pages.
 
 - Almanac (app_pages/almanac.py): Baseball Savant-style player cards, 2021-22 to 2025-26. The default page,
   served at the site's root URL, so the live site opens on it exactly as before.
-- Forecast (app_pages/forecast.py): 2026-27 OVR ratings and projections (Players and Teams tabs) and the season
-  simulator (Simulator tab, app_pages/simulator.py). It needs data/forecast_table_2026-27.csv (notebook 20) and,
-  for the Simulator tab, notebooks 26-27's bundle (data/simulator_2026-27/), all gitignored, so it only works
-  locally for now; without the files it shows a short message and the Almanac keeps working.
+- Forecast (app_pages/forecast.py): the Latest forecast (app_data/forecast/), 2026-27 OVR ratings and projections
+  (Players and Teams tabs, local only: they need data/forecast_table_2026-27.csv) and the season simulator
+  (Simulator tab, app_pages/simulator.py). Locally the Simulator reads the private bundle (data/simulator_2026-27/);
+  on the live site (no data/ folder) it reads the public bundle app_data/simulator/ (notebook 29's last cell).
 - Franchise (app_pages/franchise.py): a lineup builder, a season with box scores, a calendar and season-end
-  rating changes, on top of notebooks 30-32. Same files as the Simulator, so also local only for now.
+  rating changes, on top of notebooks 30-32. Same bundle as the Simulator, so it runs on the live site too, except
+  the Progression tab (its engine needs private history: "runs locally for now").
+- Player photos on every page come from app_data/headshots.csv (NHL URLs, or a built-in silhouette).
 
     /opt/anaconda3/envs/hockey/bin/python -m streamlit run app.py
 

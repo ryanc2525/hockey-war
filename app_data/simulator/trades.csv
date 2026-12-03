@@ -1,0 +1,23 @@
+trade_id,date,playerId,name,from_team,to_team,note
+T1,2026-10-23,8476945,Connor Hellebuyck,WPG,NJD,picks skipped
+T1,2026-10-23,8482110,Dawson Mercer,NJD,WPG,
+T1,2026-10-23,8482076,Nico Daws,NJD,WPG,
+T1,2026-10-23,8475760,Nick Bjugstad,NJD,WPG,
+T1,2026-10-23,8486030,Alexander Command,NJD,WPG,"prospect, 2026 12th overall pick"
+T2,2026-10-10,8480842,Filip Hallander,PIT,EDM,"from game logs (nb22 candidate): date = first game with the new team, so the trade was on or before it"
+T3,2026-10-10,8481593,Jayden Struble,MTL,NSH,"from game logs (nb22 candidate): date = first game with the new team, so the trade was on or before it"
+T4,2026-10-25,8482094,Daemon Hunt,MIN,NSH,"from game logs (nb22 candidate): date = first game with the new team, so the trade was on or before it"
+T5,2026-10-28,8481030,Jack St. Ivany,WPG,WSH,"from game logs (nb22 candidate): date = first game with the new team, so the trade was on or before it"
+T6,2026-11-03,8483524,Shane Wright,SEA,NSH,"from game logs (nb22 candidate): date = first game with the new team, so the trade was on or before it"
+T6,2026-11-03,8484241,Matthew Wood,NSH,SEA,"from game logs (nb22 candidate): date = first game with the new team, so the trade was on or before it"
+W1,2026-11-13,8480075,Cameron Crotty,OTT,VAN,"waiver claim: OTT waived Oct 28, MIN claimed (no games), VAN claimed Nov 10; date = first game with VAN"
+T7,2026-11-23,8477946,Dylan Larkin,DET,MTL,"trade Nov 22 (Dach, Montembeault, Hage + picks to DET; picks skipped); date = first game with MTL"
+T7,2026-11-25,8481523,Kirby Dach,MTL,DET,"same trade; date = first game with DET"
+T7,2026-11-22,8478470,Samuel Montembeault,MTL,DET,"same trade; no DET games yet, date = trade date"
+T7,2026-11-22,8484799,Michael Hage,MTL,DET,"same trade; prospect rights, date = trade date"
+T8,2026-11-23,8482691,Aatu Räty,VAN,TOR,"trade Oct 15 (cleared waivers); date = first game with TOR"
+T9,2026-11-22,8484136,Max Sasson,VAN,NYR,"trade for 2029 4th; date = first game with NYR"
+W2,2026-11-19,8476422,Mike Reilly,CAR,COL,"waiver claim Nov 15; date = first game with COL"
+W3,2026-11-25,8476822,Luke Glendening,NYR,CHI,"waiver claim Nov 22; date = first game with CHI"
+W4,2026-11-25,8481133,Cole Reinhardt,FLA,VAN,"waiver claim Nov 23; date = first game with VAN"
+W5,2026-11-28,8483532,Clay Stevenson,WPG,WSH,"waiver claim (WSH reclaimed him); date = first game with WSH"

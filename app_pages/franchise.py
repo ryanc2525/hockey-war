@@ -1,5 +1,5 @@
 """
-Franchise page (local only, like the Simulator): set a team's lineup, play a season (or 10,000), click any game
+Franchise page: set a team's lineup, play a season (or many), click any game
 for its box score, and see how every player's rating moves at season's end.
 
 Four tabs, all on top of the engine that notebooks 30-32 built and checked (nothing here is a new model):
@@ -8,8 +8,10 @@ Four tabs, all on top of the engine that notebooks 30-32 built and checked (noth
   - Season:      record, standings, leaders and goalie lines, all summed from the box scores;
   - Progression: next season's OVR for every player after a full season (src/progression.py).
 
-Like the Simulator tab, it needs the private bundle in data/ (notebooks 26-27, plus notebook 29's update caches).
-Without it (the live site) the page shows a short message and stops, and nothing heavy is imported.
+Like the Simulator tab, it reads the private bundle in data/ (notebooks 26-27, plus notebook 29's update caches)
+when it's there, and otherwise the public bundle in app_data/simulator/ (notebook 29's last cell), so it also runs
+on the live site. The Progression tab needs the private data (its engine refits the rating models from real
+history), so on the live site it says it runs locally for now.
 
 Design notes for a reader new to Streamlit:
   - Streamlit reruns this whole file on every click. So anything slow (a season, 10,000 seasons, the progression
@@ -36,8 +38,11 @@ if str(ROOT) not in sys.path:
     sys.path.append(str(ROOT))
 from app_pages import simulator as SIM                    # the Simulator's file checks and loaders (light imports only)
 
-SIT_OUT_PATH = ROOT / "data" / "sit_out_2026-27.csv"
-N_SIMS = 10000
+SIT_OUT_PATH = SIM.SIT_OUT_PATH                          # data/ locally, the public bundle's copy on the live site
+N_SIMS = SIM.N_MANY                                       # 10,000 locally; fewer on the live site (memory)
+KEEP_RUNS = 4 if SIM.PUBLIC else 12                      # saved runs per kind (the live site has about 1 GB)
+PROGRESSION_FILES = [ROOT / "data" / f for f in ["war_by_season_2008_2025.csv", "goalie_war_2008_2025.csv",
+                                                  "career_totals.csv", "ratings_2026-27.csv"]]
 RANGES = ["Rest of season", "Next N games", "To a date"]
 MONTHS = [(2026, 10), (2026, 11), (2026, 12), (2027, 1), (2027, 2), (2027, 3), (2027, 4)]
 F_LABELS, D_LABELS = ["LW", "C", "RW"], ["LD", "RD"]
@@ -89,7 +94,7 @@ CSS = """
 _SIL = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'><circle cx='20' cy='15' r='8' fill='#8FA3BF'/>"
         "<path d='M4 40c0-9 7-15 16-15s16 6 16 15z' fill='#8FA3BF'/></svg>")
 SILHOUETTE = "data:image/svg+xml;utf8," + quote(_SIL, safe="")
-HEADSHOTS_PATH = ROOT / "data" / "headshots_2026-27.csv"
+HEADSHOTS_PATH = ROOT / "app_data" / "headshots.csv"     # public (src/public_headshots.py): NHL URL or a built-in silhouette
 
 
 def photo_html(url):
@@ -101,7 +106,7 @@ def photo_html(url):
 
 @st.cache_data(show_spinner=False)
 def headshots(mtime):
-    """playerId -> NHL headshot URL, from data/headshots_2026-27.csv (edge_data.headshot_table; URLs only)."""
+    """playerId -> NHL headshot URL (or the built-in silhouette), from app_data/headshots.csv (notebook 29)."""
     if not HEADSHOTS_PATH.exists():
         return {}
     return pd.read_csv(HEADSHOTS_PATH).set_index("playerId")["headshot"].to_dict()
@@ -162,7 +167,7 @@ def _range(rng):
     return None, None
 
 
-@st.cache_resource(show_spinner=False, max_entries=12)
+@st.cache_resource(show_spinner=False, max_entries=KEEP_RUNS)
 def run_story(ikey, team, rng, trade_ids, sit_out, lineup, seed):
     """One season (franchise.story) and its box scores (boxscore.split_story)."""
     FR, BX, _ = _src()
@@ -171,7 +176,7 @@ def run_story(ikey, team, rng, trade_ids, sit_out, lineup, seed):
     return {"story": s, "split": BX.split_story(s, seed=seed)}
 
 
-@st.cache_resource(show_spinner=False, max_entries=12)
+@st.cache_resource(show_spinner=False, max_entries=KEEP_RUNS)
 def run_projection(ikey, team, rng, trade_ids, sit_out, lineup, seed):
     """10,000 seasons (franchise.projection, keeping this team's game-by-game points for the band)."""
     FR, _, _ = _src()
@@ -180,13 +185,14 @@ def run_projection(ikey, team, rng, trade_ids, sit_out, lineup, seed):
                          n_sims=N_SIMS, seed=seed, keep_team_games=team)
 
 
-@st.cache_resource(show_spinner=False, max_entries=12)
+@st.cache_resource(show_spinner=False, max_entries=KEEP_RUNS)
 def run_probs(ikey, team, rng, trade_ids, sit_out, lineup, seed):
     """Pre-game win probabilities for every game in the range (boxscore.win_probabilities, same seed)."""
     _, BX, _ = _src()
     n, end = _range(rng)
-    return BX.win_probabilities(get_inputs(*ikey), team, n_sims=N_SIMS, seed=seed, sit_out=list(sit_out),
-                                trade_ids=list(trade_ids), overrides=_overrides(team, lineup), n_games=n, end_date=end)
+    wp = BX.win_probabilities(get_inputs(*ikey), team, n_sims=N_SIMS, seed=seed, sit_out=list(sit_out),
+                              trade_ids=list(trade_ids), overrides=_overrides(team, lineup), n_games=n, end_date=end)
+    return {"games": wp["games"]}       # the page shows only this table; the full run (about 130 MB) isn't kept
 
 
 @st.cache_resource(show_spinner=False)
@@ -350,13 +356,15 @@ def main():
     b1, b2, b3, b4 = st.columns([1.2, 1.3, 1.2, 1])
     play = b1.button("Play season", type="primary", key="fr_play")
     b2.button("Simulate again", on_click=again, key="fr_again")
-    proj = b3.button("Projection", key="fr_proj_btn", help="10,000 seasons and every game's win probability, about 20 seconds.")
+    proj = b3.button("Projection", key="fr_proj_btn", help=f"{N_SIMS:,} seasons and every game's win probability, about 20 seconds.")
     b4.markdown(f"Seed **{seed}**")
+    if SIM.PUBLIC and N_SIMS != 10000:
+        st.caption(SIM.LIVE_NOTE)
     if play or st.session_state.pop("fr_play_now", False):
         with st.spinner("Playing the season..."):
             st.session_state["fr_story"] = {"key": rkey + (seed,), "res": run_story(*rkey, seed)}
     if proj:
-        with st.spinner("Simulating 10,000 seasons and every game's chances (about 20 seconds the first time)..."):
+        with st.spinner(f"Simulating {N_SIMS:,} seasons and every game's chances (about 20 seconds the first time)..."):
             st.session_state["fr_projection"] = {"key": rkey + (seed,), "res": run_projection(*rkey, seed),
                                                  "probs": run_probs(*rkey, seed)}
     story_state = st.session_state.get("fr_story")
@@ -374,7 +382,7 @@ def main():
         st.markdown(f"""
 - **Play season** plays one possible season with your lineup (seeded: the same inputs and seed always give the
   same season; **Simulate again** picks a new seed). Real games before the start date are locked in.
-- **Projection** plays the same choices 10,000 times: the range of outcomes and every game's win chance
+- **Projection** plays the same choices {N_SIMS:,} times: the range of outcomes and every game's win chance
   (about 20 seconds the first time; the same inputs come back instantly).
 - **Lineups stay fixed** for the whole range, at full health. {NO_CHEMISTRY}
 - **Box scores** split each player's simulated goals and assists across his team's games (notebook 32). {NOT_IN_BOX}
@@ -542,9 +550,9 @@ def lines_tab(FR, B, base, team, model_table, lineup, rkey, seed, proj_state):
         st.rerun()
 
     # ---- Impact: this lineup vs. the model lineup, 10,000 seasons each, same seed ----
-    st.markdown("**Impact of your lineup** (10,000 seasons each, same seed, so player luck is shared)")
+    st.markdown(f"**Impact of your lineup** ({N_SIMS:,} seasons each, same seed, so player luck is shared)")
     if c2.button("Update impact", key="fr_impact"):
-        with st.spinner("Simulating both lineups 10,000 times..."):
+        with st.spinner(f"Simulating both lineups {N_SIMS:,} times..."):
             a = run_projection(*rkey[:-1], None, seed)
             b = a if lineup is None else run_projection(*rkey, seed)
             st.session_state["fr_impact_res"] = {"key": rkey + (seed,), "d": FR.paired_change(a, b, team),
@@ -731,7 +739,7 @@ def season_tab(team, story_state, proj_state, rkey, full_season):
     layers.append(alt.Chart(line).mark_line(color="#C8102E").encode(
         x=alt.X("game", title="Game"), y=alt.Y("points", title="Points")))
     st.altair_chart(alt.layer(*layers), width="stretch")
-    st.caption("Red: this season. Gray (after Projection): the 10,000-season average and its 10th to 90th range.")
+    st.caption(f"Red: this season. Gray (after Projection): the {N_SIMS:,}-season average and its 10th to 90th range.")
 
     st.subheader("Standings")
     divs = story["standings"].set_index("team")
@@ -781,6 +789,10 @@ def color_change(v):
 
 
 def progression_tab(team, story_state, rkey, rng, ikey, trade_ids, sit_out, lineup, seed, trades):
+    if not all(p.exists() for p in PROGRESSION_FILES):
+        st.info("Progression runs locally for now. Its engine refits the rating models from 18 seasons of real "
+                "history, which isn't on the live site. Lines, Calendar and Season work here as usual.")
+        return
     if rng[0] != RANGES[0]:
         st.info("Progression needs a full season: set the range to Rest of season and press Play season.")
         return

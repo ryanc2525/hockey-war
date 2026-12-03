@@ -12,11 +12,13 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
 - app.py: Streamlit app, two pages (st.navigation; st.set_page_config only here). Never recomputes WAR
   or calls an NHL API.
   - app_pages/almanac.py (default page): search a player, pick a season, see his card. Reads app_data/ only
-    (2021-22 to 2025-26).
-  - app_pages/forecast.py: tabs Players (OVR view + leaderboard), Teams, Simulator. Reads
-    data/forecast_table_2026-27.csv (notebook 20, gitignored), so it's local only; without the file it shows a
-    message and stops. HOCKEY_FORECAST_TABLE overrides the path. The Simulator tab is app_pages/simulator.py
-    (a module now, not a page: show_simulator()).
+    (2021-22 to 2025-26). A photo strip (photo_header: photo over the silhouette as CSS backgrounds, name, team,
+    position, season) sits above the card, from app_data/headshots.csv.
+  - app_pages/forecast.py: tabs Latest forecast, Players (OVR view + leaderboard), Teams, Simulator. Players and
+    Teams read data/forecast_table_2026-27.csv (notebook 20, gitignored), so they're local only. Without the file
+    (live site) the page shows two tabs, Latest forecast and Simulator, plus a note, then stops.
+    HOCKEY_FORECAST_TABLE overrides the path. The Simulator tab is app_pages/simulator.py (a module now, not a page:
+    show_simulator()).
 - forecast.current_projections(): the 2026-27 projection for every player (nb18 skaters, nb21 goalies and
   goalie prospects, nb19 skater prospects, nb22 new players). ratings.py: OVR scale, skater and goalie
   anchors, LOCKED.
@@ -167,7 +169,7 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   published yet"). DIVISIONS is a constant (checked against the bundle). Imports only pandas, altair and
   public_forecast, so it runs without data/ (tested on a copy of the repo with no data folder). Page-scoped CSS
   widens the Forecast page to 1200 px.
-- app_pages/simulator.py: the Forecast page's Simulator tab (local only): play one season (standings with seeds,
+- app_pages/simulator.py: the Forecast page's Simulator tab (local AND live): play one season (standings with seeds,
   leaders, team stat lines, Simulate again) or run 10,000 (odds, player ranges). Reads the bundle +
   data/trades_2026-27.csv, imports season.py only after the files check (the live site has no scipy).
   HOCKEY_SIMULATOR_DIR overrides the bundle path. Streamlit doesn't reload this module on edit: restart the app.
@@ -175,7 +177,12 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   changed): enabled only for start >= the entry's start (date max = that start), default ON; ON = entry's real
   results + updated draws + updated bonus. OFF at dates <= the bundle's download day = the old code path exactly;
   OFF after it = the entry's real results with preseason ratings. No cache: switch hidden with a note.
-- app_pages/franchise.py: the Franchise page (local only; app.py's third nav entry; same NEEDED files check as the
+  Live site: BUNDLE_DIR = data/simulator_2026-27/ if it exists, else app_data/simulator/ (PUBLIC = the folder has its
+  own trades.csv; then trades, sit-outs and updated/current/ come from it). N_MANY = 10,000 locally, 5,000 on the live
+  site (memory, measured: Projection's estimated peak about 1,010 MB at 10,000 vs 860 MB at 5,000; Community Cloud has
+  about 1 GB), shown in LIVE_NOTE on both pages. The engine works in batches of 1,000 seasons (season.py,
+  boxscore.py): that fixed working memory (about 300 MB) is most of the peak, not the season count.
+- app_pages/franchise.py: the Franchise page (local AND live, from the Simulator's BUNDLE_DIR; app.py's third nav entry; same NEEDED files check as the
   Simulator, whose helpers it imports). Setup: team (DET), start + the Simulator's switch rules (default latest
   results, update on), range (rest of season / next N / to a date), trades (default dated <= start), sit-outs
   (default data/sit_out_2026-27.csv). Buttons: Play season (FR.story + BX.split_story), Simulate again (seed + 1),
@@ -194,16 +201,40 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   slot only after a Projection; goalies show "about N% of starts" + a starter note when the backup's OVR is higher;
   calendar tiles are the box-score buttons (fr_box_<game_id>, border colored via .st-key-* CSS); Pace hidden for a
   full season; Progression teams = team_now(): opening-night team, then the to_team of the latest in-effect trade
-  (Larkin MTL; Dach, Montembeault, Hage DET). Headshots: data/headshots_2026-27.csv (ignored; URLs only) from
-  edge_data.headshot_table on the saved profiles (no download); shown as CSS backgrounds over an inline SVG
-  silhouette, so a failed URL leaves the silhouette, never a broken image.
+  (Larkin MTL; Dach, Montembeault, Hage DET). Headshots: app_data/headshots.csv (public, below); shown as CSS
+  backgrounds over an inline SVG silhouette, so a failed URL leaves the silhouette, never a broken image.
+  Live site: N_SIMS = SIM.N_MANY (5,000), KEEP_RUNS = 4 saved runs per kind (12 locally); run_probs keeps only
+  win_probabilities' "games" table (the page uses nothing else; the full run was about 130 MB per cached entry).
+  Progression shows "Progression runs locally for now" when its private files (data/war_by_season..., goalie WAR,
+  career totals, ratings) are missing: its engine refits on 18 seasons of MoneyPuck-based history.
+- src/public_simulator.py + app_data/simulator/ (TRACKED, about 12 MB, overwritten each week, never deleted): the
+  public simulator bundle, exported by notebook 29's last cell (EXPORT_PUBLIC switch) from the private bundle and the
+  newest update cache (both only read; the private bundle and the live weekly forecast never change). Files:
+  players.csv (usage_last/gp_last dropped; toi_input, toi_rule, coach_score, key1 and settings.json's slots rebuilt
+  from the NHL's avgToi in the saved profiles, nhl_usage_table; natural_center kept as a derived yes/no), schedule.csv,
+  settings.json, scoring.csv/json, real_games.csv, trades.csv, sit_out.csv, updated/current/ (draws.npz in a lossless
+  compact encoding: each player's unique values + a uint16 index, decoded by refresh.load_update_cache add-only;
+  bonus.json; evidence/; meta.json without the local path, bundle_sha256 of the public files). Three checks before
+  writing: procedure check (the rebuild with MoneyPuck usage reproduces the private values to 1e-12), bit-for-bit
+  copies + exact draws, allowlist + raw-stat word guard (check_public_simulator). Measured vs private (Detroit,
+  start 2026-12-01, seed 26, 10,000, update on): 77.99 vs 77.86 points, 6.22% vs 5.88% playoffs; all teams within
+  0.13 points and 0.52 playoff points; tolerance |points| <= 0.5, |playoff %| <= 1.0. With the private players.csv
+  and settings.json swapped in, identical.
+- src/public_headshots.py + app_data/headshots.csv (TRACKED): playerId, headshot for every player any page lists
+  (page_players: cards.csv, every forecast snapshot, the simulator pool). headshot = the NHL URL from the saved
+  profiles (current_raw/players first) if one HEAD request says 200, an image and no redirect (the NHL redirects a
+  missing photo to a generic placeholder), else SILHOUETTE (a base64 SVG data URI). Answers remembered in
+  data/headshot_checks.csv (ignored; network errors not remembered). check_public_headshots = the allowlist.
+  Shown on the Almanac header, the Forecast roster and leaderboard (st.column_config.ImageColumn, sortable table
+  kept), the Franchise cards.
 - app_data/cards.csv: slim public card table (committed), one row per player per season, written
   by notebook 10 via player_card.export_app_table(by_season=True). Only columns the card draws;
   no raw MoneyPuck situation stats. (Notebook 09 wrote the earlier 2025-26-only version.)
 - player_card.build_season_cards: full card table for one season (same steps as notebook 08).
 - season = start year (MoneyPuck convention): 2025 = 2025-26. Display season_label, never the integer.
 - player_card.HIDDEN_ROWS: card rows that are computed but not drawn (currently oz_pct_ev).
-- requirements.txt: what app.py needs for Streamlit Community Cloud, pinned to the hockey env.
+- requirements.txt: what app.py needs for Streamlit Community Cloud, pinned to the hockey env (scipy added for
+  the live Simulator and Franchise pages).
 
 ## Environment
 Mac. Always use the conda env Python: /opt/anaconda3/envs/hockey/bin/python
@@ -222,7 +253,10 @@ plain language, one step at a time.
    data is only app_data/: the slim card table (cards.csv, shot_grid.csv, shot_totals.csv, as before)
    and the Forecast snapshot app_data/forecast/<evidence date>/, built by src/public_forecast.py
    (export_public), whose check fails on any other column. Ryan's decision: derived Forecast outputs
-   (projections, OVR, team odds) and real NHL game stats may be public. Forecast allowlist:
+   (projections, OVR, team odds) and real NHL game stats may be public. Also public: the simulator bundle
+   app_data/simulator/ (src/public_simulator.py, its own allowlist; model outputs and NHL data only, ice time from
+   the NHL, never MoneyPuck) and app_data/headshots.csv (src/public_headshots.py: playerId + NHL photo URL or the
+   built-in silhouette; no image files). Forecast allowlist:
    - players.csv: playerId, name, team, position, age, ovr, gp, g, a, rest_g, rest_g_p10, rest_g_p90,
      rest_a, rest_a_p10, rest_a_p90, rest_p, rest_p_p10, rest_p_p90, season_g, season_g_p10,
      season_g_p90, season_a, season_a_p10, season_a_p90, season_p, season_p_p10, season_p_p90,

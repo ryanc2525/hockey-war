@@ -527,7 +527,12 @@ def load_update_cache(cache_dir, bundle, bundle_dir):
     results, real_games = read_evidence(d)
     Bn = with_evidence(bundle, results, real_games, meta["evidence_through"], meta["start"])
     with np.load(d / "draws.npz") as f:
-        updated = {"playerId": f["playerId"], "z": f["z"]}
+        if "z" in f.files:
+            updated = {"playerId": f["playerId"], "z": f["z"]}
+        else:                                # the public bundle's compact, lossless encoding (public_simulator.py)
+            vals, off, idx = f["values"], f["offsets"], f["index"]
+            updated = {"playerId": f["playerId"],
+                       "z": np.vstack([vals[off[i]:off[i + 1]][idx[i]] for i in range(len(idx))])}
     updated["bonus"] = json.loads((d / "bonus.json").read_text())
     return Bn, updated, meta
 

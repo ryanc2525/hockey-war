@@ -12,8 +12,9 @@ Three views (app_pages/forecast.py calls show_latest()):
   - Team: a team's playoff odds and projected points across every entry, and its roster;
   - Players: a sortable leaderboard of projected season points (skaters; goalie projections aren't published).
 
-Only pandas, altair (it comes with Streamlit) and public_forecast (pandas only) are imported, so it runs on the
-live site, which has no data/ folder and no scipy.
+Only pandas, altair (it comes with Streamlit), public_forecast and public_headshots (pandas only) are imported, so
+it runs on the live site, which has no data/ folder and no scipy. The roster and leaderboard show each player's photo
+from app_data/headshots.csv (checked on load like the snapshots); a player without a photo gets the silhouette.
 """
 
 import json
@@ -26,6 +27,7 @@ import streamlit as st
 
 ROOT = Path(__file__).resolve().parent.parent            # the project folder (this file is in app_pages/)
 SNAP_ROOT = ROOT / "app_data" / "forecast"
+HEADSHOTS_PATH = ROOT / "app_data" / "headshots.csv"   # NHL photo URL or the silhouette
 GITHUB_URL = "https://github.com/ryanc2525/hockey-war/tree/main/app_data/forecast"
 DEFAULT_TEAM = "DET"
 CREDIT = "Player stats from MoneyPuck.com and the NHL."
@@ -65,6 +67,36 @@ def _pf():
         sys.path.append(str(ROOT / "src"))
     import public_forecast
     return public_forecast
+
+
+def _ph():
+    """src/public_headshots.py: the silhouette and the headshots check (pandas only)."""
+    _pf()                                                # puts src/ on the path
+    import public_headshots
+    return public_headshots
+
+
+@st.cache_data(show_spinner=False)
+def load_headshots(stamp):
+    """playerId -> photo (an NHL URL or the built-in silhouette). The file is checked against its allowlist first;
+    if it's missing or fails, every player gets the silhouette."""
+    PH = _ph()
+    try:
+        h = pd.read_csv(HEADSHOTS_PATH)
+        PH.check_public_headshots(h)
+    except (ValueError, OSError):
+        return {}
+    return h.set_index("playerId")["headshot"].to_dict()
+
+
+def photos(ids):
+    """A Photo column for st.dataframe: each player's photo, the silhouette if he isn't in the file."""
+    shots = load_headshots(HEADSHOTS_PATH.stat().st_mtime if HEADSHOTS_PATH.exists() else 0)
+    return ids.map(shots).fillna(_ph().SILHOUETTE)
+
+
+PHOTO = {"Photo": st.column_config.ImageColumn("", width="small")}
+PHOTO_ROW = 42                                           # rows tall enough to see a face
 
 
 def _stamp():
@@ -231,21 +263,22 @@ def show_team(entries, latest):
     p = entries[latest]["players"]
     r = p[(p["team"] == team) & (p["position"] != "G")].sort_values("season_p", ascending=False)
     rng = lambda c: r[f"{c}_p10"].round().astype("Int64").astype(str) + "-" + r[f"{c}_p90"].round().astype("Int64").astype(str)
-    show = pd.DataFrame({"Player": r["name"], "Pos": r["position"], "Age": r["age"].round().astype("Int64"),
+    show = pd.DataFrame({"Photo": photos(r["playerId"]), "Player": r["name"], "Pos": r["position"], "Age": r["age"].round().astype("Int64"),
                          "Preseason OVR": r["ovr"], "GP": r["gp"], "G": r["g"], "A": r["a"], "P": r["g"] + r["a"],
                          "Proj G": r["season_g"].round(1), "G range": rng("season_g"),
                          "Proj A": r["season_a"].round(1), "A range": rng("season_a"),
                          "Proj P": r["season_p"].round(1), "P range": rng("season_p"),
                          "P/60 preseason": r["pre_p60"].round(2), "P/60 updated": r["upd_p60"].round(2)})
     st.markdown(f"**{team} skaters** (as of games through {nice(latest)})")
-    st.dataframe(show, hide_index=True, width="stretch")
+    st.dataframe(show, hide_index=True, width="stretch", column_config=PHOTO, row_height=PHOTO_ROW)
     st.caption("GP, G, A, P: real games so far. Proj: the projected full season (real so far + the simulated rest), "
                "with its 10th to 90th range. P/60: points per 60 minutes, preseason vs. updated with this season's games.")
     g = p[(p["team"] == team) & (p["position"] == "G")].sort_values("gp", ascending=False)
     if len(g):
         st.markdown(f"**{team} goalies**")
-        st.dataframe(pd.DataFrame({"Goalie": g["name"], "Age": g["age"].round().astype("Int64"), "Preseason OVR": g["ovr"],
-                                   "GP": g["gp"]}), hide_index=True, width="stretch")
+        st.dataframe(pd.DataFrame({"Photo": photos(g["playerId"]), "Goalie": g["name"], "Age": g["age"].round().astype("Int64"),
+                                   "Preseason OVR": g["ovr"], "GP": g["gp"]}), hide_index=True, width="stretch",
+                     column_config=PHOTO, row_height=PHOTO_ROW)
         st.caption("Goalie projections aren't published yet.")
 
 
@@ -265,13 +298,14 @@ def show_players(E):
     if pos == "Goalies":
         st.caption("Goalie projections aren't published yet.")
         d = d.sort_values(["gp", "ovr"], ascending=False)
-        st.dataframe(pd.DataFrame({"Player": d["name"], "Team": d["team"], "Preseason OVR": d["ovr"], "GP": d["gp"]}),
-                     hide_index=True, width="stretch", height=560)
+        st.dataframe(pd.DataFrame({"Photo": photos(d["playerId"]), "Player": d["name"], "Team": d["team"],
+                                   "Preseason OVR": d["ovr"], "GP": d["gp"]}),
+                     hide_index=True, width="stretch", height=560, column_config=PHOTO, row_height=PHOTO_ROW)
         return
     d = d.sort_values("season_p", ascending=False)
-    table = pd.DataFrame({"Player": d["name"], "Team": d["team"], "Pos": d["position"], "Preseason OVR": d["ovr"],
+    table = pd.DataFrame({"Photo": photos(d["playerId"]), "Player": d["name"], "Team": d["team"], "Pos": d["position"], "Preseason OVR": d["ovr"],
                           "GP": d["gp"], "P so far": d["g"] + d["a"], "Proj P": d["season_p"].round(1),
                           "P 10th": d["season_p_p10"].round().astype("Int64"), "P 90th": d["season_p_p90"].round().astype("Int64")})
     st.caption(f"{len(table):,} players. Click a column header to sort. Proj P = real points so far + the simulated "
                "rest; 10th and 90th: 8 seasons in 10 land between them.")
-    st.dataframe(table, hide_index=True, width="stretch", height=560)
+    st.dataframe(table, hide_index=True, width="stretch", height=560, column_config=PHOTO, row_height=PHOTO_ROW)

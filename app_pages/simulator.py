@@ -29,14 +29,24 @@ import pandas as pd
 import streamlit as st
 
 ROOT = Path(__file__).resolve().parent.parent            # the project folder (this file is in app_pages/)
-BUNDLE_DIR = Path(os.environ.get("HOCKEY_SIMULATOR_DIR", ROOT / "data" / "simulator_2026-27"))
+# Locally: the private bundle (data/, notebooks 26-27). On the live site there's no data/, so the public bundle
+# (app_data/simulator/, notebook 29's last cell: model outputs and NHL data only) is used instead.
+PRIVATE_DIR = ROOT / "data" / "simulator_2026-27"
+PUBLIC_DIR = ROOT / "app_data" / "simulator"
+BUNDLE_DIR = Path(os.environ.get("HOCKEY_SIMULATOR_DIR") or (PRIVATE_DIR if PRIVATE_DIR.exists() else PUBLIC_DIR))
+PUBLIC = (BUNDLE_DIR / "trades.csv").exists()            # the public bundle carries its own trades and sit-outs
 UPDATED_DIR = BUNDLE_DIR / "updated"                      # notebook 29's update caches, one folder per entry
-TRADES_PATH = ROOT / "data" / "trades_2026-27.csv"
+TRADES_PATH = BUNDLE_DIR / "trades.csv" if PUBLIC else ROOT / "data" / "trades_2026-27.csv"
+SIT_OUT_PATH = BUNDLE_DIR / "sit_out.csv" if PUBLIC else ROOT / "data" / "sit_out_2026-27.csv"
 NEEDED = [BUNDLE_DIR / f for f in ["players.csv", "schedule.csv", "settings.json", "scoring.csv", "scoring.json",
                                    "real_games.csv"]] + [TRADES_PATH]
 OPENING_NIGHT = date(2026, 9, 29)
 DEFAULT_TEAM = "DET"
-MODES = ["Play one season", "Run 10,000"]
+# How many seasons a "many seasons" run plays. The live site has about 1 GB of memory, so it plays fewer.
+N_MANY = 10000 if not PUBLIC else 5000
+LIVE_NOTE = (f"On the live site, many-season runs play {N_MANY:,} seasons instead of 10,000 so they fit the server's "
+             "memory. Playoff odds are then accurate to about plus or minus 1 point. Run the app locally for 10,000.")
+MODES = ["Play one season", f"Run {N_MANY:,}"]
 
 
 # ---------------------------------------------------------------------------
@@ -169,7 +179,7 @@ def show_simulator():
   move with his random season (a breakout in WAR is a breakout in scoring). Goalies get the decision and goals
   against of the games they start. After opening night, lines are **real stats so far + the simulated rest**.
   No save % yet (the simulator has no shots).
-- **Results are a range, not a prediction.** One season is one possible season; 10,000 show the range.
+- **Results are a range, not a prediction.** One season is one possible season; many seasons show the range.
 - **"Use 2026-27 results so far"** (after notebook 29): plays from the newest weekly entry, with real results
   through its date, each player's updated rest-of-season draws (notebook 28's update from his goals and assists
   so far) and the updated team bonuses. Only for a start date on or after that entry's start: from an earlier
@@ -193,6 +203,8 @@ def show_simulator():
     start = c1.date_input("Start date", min_value=OPENING_NIGHT, max_value=max_day, key="sim_start",
                           help="Real results before this date are locked in; the rest of the season is simulated.")
     mode = c2.radio("Mode", MODES, horizontal=True, key="sim_mode")
+    if PUBLIC and N_MANY != 10000:
+        c2.caption(LIVE_NOTE)
     start_str = start.isoformat()
     use_update = False
     if cache_meta:
@@ -229,7 +241,7 @@ def show_simulator():
     go = c4.button("Run", type="primary", key="sim_run")
     if mode == MODES[0]:
         c5.button("Simulate again", on_click=again, key="sim_again")
-    n_sims = 1 if mode == MODES[0] else 10000
+    n_sims = 1 if mode == MODES[0] else N_MANY
     inputs = (start_str, tuple(sorted(chosen)), tuple(sorted(sit)), n_sims, int(st.session_state["sim_seed"]),
               run_cache, use_update)
     if go or st.session_state.pop("sim_go", False) or "sim_inputs" not in st.session_state \
@@ -237,7 +249,7 @@ def show_simulator():
         st.session_state["sim_inputs"] = inputs     # first visit or a new mode: run right away
 
     shown = st.session_state["sim_inputs"]
-    with st.spinner("Simulating..." if shown[3] == 1 else "Simulating 10,000 seasons (about 10 seconds the first time)..."):
+    with st.spinner("Simulating..." if shown[3] == 1 else f"Simulating {shown[3]:,} seasons (about 10 seconds the first time)..."):
         res = run(stamp, *shown[:5], cache=shown[5], use_update=shown[6])
     if shown != inputs:
         st.warning("The controls have changed since this run. Press **Run** to update the results.")
@@ -246,7 +258,7 @@ def show_simulator():
     if shown[5] is None:
         ratings = "preseason"
     else:
-        entry = Path(shown[5][0]).name                     # the cache folder = its evidence date
+        entry = cache_meta["evidence_through"] if cache_meta else Path(shown[5][0]).name   # the cache's evidence date
         ratings = (f"updated through {entry} (notebook 29)" if shown[6]
                    else f"preseason (real results through {entry} from notebook 29)")
     st.markdown(
