@@ -166,10 +166,15 @@ def replacement_levels(players, params=DEFAULT_PARAMS):
 # ---------------------------------------------------------------------------
 # Step 3: components and WAR (notebook 04, v0.3)
 # ---------------------------------------------------------------------------
-def compute_war(players, params=DEFAULT_PARAMS):
-    """Add goals-above-replacement components and WAR to the players table."""
+def compute_war(players, params=DEFAULT_PARAMS, levels=None):
+    """Add goals-above-replacement components and WAR to the players table.
+    levels (optional, add-only): replacement rates from another season (replacement_levels on that season's players),
+    used for a season in progress, whose own replacement groups are still tiny. Each player's own columns (relative
+    xGA, PK, PP rank) still come from this season. None = this season's own replacement levels (finished seasons)."""
     p = players.copy()
-    repl = replacement_levels(p, params)
+    repl = replacement_levels(p, params)      # always run: it also adds each player's relative-xGA columns
+    if levels is not None:
+        repl = levels
 
     def r(table, col):
         return p["pos_group"].map(table[col])
@@ -203,6 +208,7 @@ def compute_war(players, params=DEFAULT_PARAMS):
     return p
 
 
-def run_season(source, params=DEFAULT_PARAMS):
-    """Load one season (file path, or a DataFrame with one season's rows) and return every skater's WAR."""
-    return compute_war(load_players(source, params), params)
+def run_season(source, params=DEFAULT_PARAMS, levels=None):
+    """Load one season (file path, or a DataFrame with one season's rows) and return every skater's WAR.
+    levels: see compute_war (None = the season's own replacement levels)."""
+    return compute_war(load_players(source, params), params, levels)

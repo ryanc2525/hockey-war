@@ -5,11 +5,14 @@ Turn on Compare to put a second player-season next to him in a stat-by-stat tabl
 app.py runs this page (it's the default page); start the app with
     /opt/anaconda3/envs/hockey/bin/python -m streamlit run app.py
 
-Reads the slim public card table (app_data/cards.csv, written by notebook 10) only.
-No WAR math, no NHL API calls. season = MoneyPuck start year (2025 = 2025-26); the app shows season_label.
+Reads the slim public card table (app_data/cards.csv, written by notebooks 10 and 35) only, plus
+app_data/cards_in_progress.json (notebook 35) for the season in progress: its picker label, card label, small-sample
+note, scaled qualifying minutes and the Clutch note. No WAR math, no NHL API calls.
+season = MoneyPuck start year (2025 = 2025-26); the app shows season_label.
 """
 
 import importlib
+import json
 import sys
 from pathlib import Path
 
@@ -33,6 +36,7 @@ CARDS_PATH = ROOT / "app_data" / "cards.csv"
 SHOT_GRID_PATH = ROOT / "app_data" / "shot_grid.csv"        # pre-counted 5 ft cells (notebook 12)
 SHOT_TOTALS_PATH = ROOT / "app_data" / "shot_totals.csv"    # unblocked shots and goals per player-season
 HEADSHOTS_PATH = ROOT / "app_data" / "headshots.csv"        # NHL photo URL or the silhouette (notebook 29)
+IN_PROGRESS_PATH = ROOT / "app_data" / "cards_in_progress.json"   # the season in progress (notebook 35)
 
 
 def mtime(path):
@@ -72,6 +76,39 @@ def load_headshots(headshots_mtime):
     return pd.read_csv(HEADSHOTS_PATH).set_index("playerId")["headshot"].to_dict()
 
 
+@st.cache_data
+def load_in_progress(meta_mtime):
+    """The season in progress (notebook 35's cards_in_progress.json), allowlist-checked, or None (no such season,
+    or the file fails the check: then its cards show like any other season's)."""
+    if not IN_PROGRESS_PATH.exists():
+        return None
+    import almanac_season
+    try:
+        meta = json.loads(IN_PROGRESS_PATH.read_text())
+        almanac_season.check_meta(meta)
+    except (ValueError, OSError):
+        return None
+    return meta
+
+
+def in_progress(season):
+    """True if this season is the one in progress."""
+    return live is not None and int(season) == live["season"]
+
+
+def short_date(iso):
+    """'2026-12-01' -> 'Dec 1'."""
+    d = pd.Timestamp(iso)
+    return f"{d:%b} {d.day}"
+
+
+def season_text(row):
+    """The season as the card shows it: '2025-26', or '2026-27 (in progress, through Dec 1)'."""
+    if in_progress(row["season"]):
+        return f"{row['season_label']} (in progress, through {short_date(live['through'])})"
+    return row["season_label"]
+
+
 def photo_header(row):
     """A small strip above the card: photo, name, team, position, season. One image (the NHL photo, or the silhouette
     for a player without one) as a CSS background on a gray circle, zoomed 15% and anchored to the top. A background
@@ -84,7 +121,7 @@ def photo_header(row):
             f'background-repeat:no-repeat;"></div>'
             f'<div><div style="font-weight:700; font-size:1.25rem; line-height:1.2;">{row["name"]}</div>'
             f'<div style="opacity:0.7; font-size:0.9rem;">{row["team"]} &middot; {row["position"]} &middot; '
-            f'{row["season_label"]}</div></div></div>')
+            f'{season_text(row)}</div></div></div>')
 
 
 def shot_rows(player_id, season):
@@ -111,7 +148,7 @@ def pick(prefix, label):
     season = st.selectbox(
         "Season",
         options=seasons.index,                              # only the seasons he played, newest first
-        format_func=lambda s: seasons.at[s, "season_label"],
+        format_func=lambda s: seasons.at[s, "season_label"] + (" (in progress)" if in_progress(s) else ""),
         key=f"{prefix}_season_{player_id}",                 # a new player starts at his newest season
     )
     row = seasons.loc[season].copy()
@@ -119,16 +156,21 @@ def pick(prefix, label):
     return row
 
 
-st.title("Hockey WAR player cards")
-st.caption("2021-22 to 2025-26 NHL skaters. Type a name to search. Data: MoneyPuck.com, NHL EDGE.")
-
 cards, players = load_cards(mtime(CARDS_PATH), mtime(SHOT_TOTALS_PATH))
 shot_grid = load_shot_grid(mtime(SHOT_GRID_PATH))
 headshots = load_headshots(mtime(HEADSHOTS_PATH) if HEADSHOTS_PATH.exists() else 0)
+live = load_in_progress(mtime(IN_PROGRESS_PATH) if IN_PROGRESS_PATH.exists() else 0)
+labels = cards.drop_duplicates("season").sort_values("season")
+span = f"{labels['season_label'].iloc[0]} to {labels['season_label'].iloc[-1]}"
+if in_progress(labels["season"].iloc[-1]):
+    span += " (in progress)"
+
+st.title("Hockey WAR player cards")
+st.caption(f"{span} NHL skaters. Type a name to search. Data: MoneyPuck.com, NHL EDGE, NHL play-by-play.")
 
 a = pick("a", "Player")
 if a is None:
-    st.info("Pick a player to see his card. The list is sorted by total WAR from 2021-22 to 2025-26, highest first.")
+    st.info(f"Pick a player to see his card. The list is sorted by total WAR from {span}, highest first.")
 else:
     card_slot = st.container()                          # the card goes here, unless the comparison replaces it
     show_card = True
@@ -145,7 +187,12 @@ else:
     if show_card:
         with card_slot:
             st.markdown(photo_header(a), unsafe_allow_html=True)
-            fig = draw_card(a, a["season_label"],       # edge=None: uses the saved EDGE columns in the CSV
-                            shot_grid=shot_rows(int(a["playerId"]), int(a["season"])))
+            extra = {}
+            if in_progress(a["season"]):                # season in progress: notes on the card (notebook 35)
+                extra = {"season_note": f"Season in progress: {live['team_games']} of {live['games_in_season']} team "
+                                        f"games. Small samples; numbers will move.",
+                         "min_ev_toi": live["min_ev_toi"], "clutch_note": live["clutch_note"]}
+            fig = draw_card(a, season_text(a),          # edge=None: uses the saved EDGE columns in the CSV
+                            shot_grid=shot_rows(int(a["playerId"]), int(a["season"])), **extra)
             st.pyplot(fig)
             plt.close(fig)                              # free memory; each pick draws a new figure

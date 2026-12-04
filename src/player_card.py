@@ -85,8 +85,9 @@ ROW_SUFFIX = {"clutch": "not repeatable"}
 RAW_EXTRA = ["I_F_shotsOnGoal", "I_F_hits", "shotsBlockedByPlayer", "I_F_takeaways", "I_F_giveaways"]
 
 
-def build_metrics(war_table, raw_path):
-    """One row per player with every card metric. war_table = output of run_season."""
+def build_metrics(war_table, raw_path, min_ev_toi=MIN_EV_TOI):
+    """One row per player with every card metric. war_table = output of run_season.
+    min_ev_toi: 5v5 minutes to qualify (a season in progress uses a scaled-down number; default 200)."""
     raw = pd.read_csv(raw_path)
     ev = (raw.loc[raw["situation"] == "5on5", ["playerId"] + RAW_EXTRA]
              .rename(columns={c: f"ev_{c}" for c in RAW_EXTRA}))
@@ -114,7 +115,7 @@ def build_metrics(war_table, raw_path):
     m["assists"] = m["all_I_F_primaryAssists"] + m["all_I_F_secondaryAssists"]
     m["points"] = m["goals"] + m["assists"]
     m["toi_per_gp"] = m["all_toi"] / m["games_played"]
-    m["qualified"] = m["ev_toi"] >= MIN_EV_TOI
+    m["qualified"] = m["ev_toi"] >= min_ev_toi
     return m
 
 
@@ -348,9 +349,14 @@ def _row(ax, y, label, value_text, pct, color, alpha, note=None):
     ax.text(0.96, y, value_text, va="center", ha="right", fontsize=10, color=MUTED, alpha=alpha)
 
 
-def draw_card(player, season_label, edge=None, path=None, shot_grid=None):
+def draw_card(player, season_label, edge=None, path=None, shot_grid=None, season_note=None, min_ev_toi=MIN_EV_TOI,
+              clutch_note=None):
     """player = one row (Series) from add_percentiles. edge = output of fetch_edge, or None.
-    shot_grid = this player-season's shot-map rows (gx, gy, shots, goals), or None for no shot map."""
+    shot_grid = this player-season's shot-map rows (gx, gy, shots, goals), or None for no shot map.
+    For a season in progress (add-only; the defaults draw finished seasons exactly as before):
+      season_note = a small line under the stat line (e.g. the small-sample note),
+      min_ev_toi = the 5v5 minutes used for "qualified" (shown in the small-sample text),
+      clutch_note = one line drawn in place of the Clutch rows (e.g. "Added after the season")."""
     alpha = 1.0 if player["qualified"] else 0.35
     n_edge = sum(key not in HIDDEN_ROWS for key, _, _ in EDGE_ROWS)
     n_rows = sum(len(r) for _, r in SECTIONS) + n_edge + 2               # +2 for spacing
@@ -383,7 +389,10 @@ def draw_card(player, season_label, edge=None, path=None, shot_grid=None):
     ax.text(0.04, y, f"GP {player['games_played']:.0f}    G {player['goals']:.0f}    A {player['assists']:.0f}    "
                      f"P {player['points']:.0f}    TOI/GP {mins}:{secs:02d}", fontsize=10, color=INK, va="center")
     if not player["qualified"]:
-        ax.text(0.96, y, f"Below {MIN_EV_TOI} 5v5 minutes: small sample", fontsize=9, color=MUTED, va="center", ha="right")
+        ax.text(0.96, y, f"Below {min_ev_toi:.0f} 5v5 minutes: small sample", fontsize=9, color=MUTED, va="center", ha="right")
+    if season_note:
+        y -= 0.32
+        ax.text(0.04, y, season_note, fontsize=9, color=MUTED, va="center", style="italic")
     y -= 0.25
     ax.plot([0.04, 0.96], [y, y], color=TRACK, linewidth=1)
 
@@ -397,6 +406,10 @@ def draw_card(player, season_label, edge=None, path=None, shot_grid=None):
     y -= 0.45
     for title, rows in SECTIONS:
         y = heading(title, y)
+        if clutch_note and title.startswith("Clutch"):          # season in progress: one note instead of the rows
+            ax.text(0.04, y, clutch_note, va="center", ha="left", fontsize=9, color=MUTED)
+            y -= 0.36 + 0.14
+            continue
         for col, label, direction, fmt in rows:
             pct = player[f"pct_{col}"]
             era = early and col in ERA_SENSITIVE
@@ -480,6 +493,26 @@ def export_app_table(cards, path, by_season=False):
     return slim
 
 
+IDENTITY_COLS = {"playerId", "season", "name", "team", "position", "games_played"}   # also in MoneyPuck's file, allowed
+RAW_PREFIXES = ("ev_", "pp_", "pk_", "all_", "I_F_", "OnIce", "OffIce", "onIce", "offIce")
+SHOWN_RAW_NAMED = {"ev_rel_xga_60"}       # our own derived rate (shown on the card), despite the ev_ prefix
+
+
+def check_app_table(df, raw_columns=()):
+    """The allowlist for app_data/cards.csv: exactly app_columns(by_season=True), and no raw MoneyPuck column.
+    raw_columns = MoneyPuck's skaters file header (if given, none of its columns may appear beyond the identity ones).
+    Raises ValueError on anything else; returns True."""
+    cols = list(df.columns)
+    if cols != app_columns(by_season=True):
+        extra = [c for c in cols if c not in app_columns(by_season=True)]
+        raise ValueError(f"cards table: columns differ from app_columns(by_season=True); not allowed: {extra[:10]}")
+    raw = [c for c in cols if c.startswith(RAW_PREFIXES) and c not in SHOWN_RAW_NAMED]
+    raw += [c for c in cols if c in set(raw_columns) and c not in IDENTITY_COLS]
+    if raw:
+        raise ValueError(f"cards table: raw MoneyPuck columns: {raw}")
+    return True
+
+
 # ---------------------------------------------------------------------------
 # 6. Full card table for one season (the same steps as notebook 08)
 #    season = MoneyPuck start year: 2025 = 2025-26. Display season_label, never the integer.
@@ -492,17 +525,24 @@ def season_label(season):
 WPA_COLS = ["wpa", "xwpa", "clutch"]
 
 
-def build_season_cards(skaters_path, edge_dir, bio_dir, wpa_table):
+def build_season_cards(skaters_path, edge_dir, bio_dir, wpa_table, min_ev_toi=MIN_EV_TOI, levels=None, with_wpa=True):
     """Full card table for one season: WAR v0.4, card metrics, win probability (WPA, xWPA, Clutch),
     percentiles, saved EDGE data, and age and draft (age as of Feb 1 of the season's end year).
-    wpa_table = data/wpa_by_season.csv (notebook 13), all seasons."""
+    wpa_table = data/wpa_by_season.csv (notebook 13), all seasons.
+    Season in progress (add-only; the defaults build finished seasons exactly as before):
+      min_ev_toi = 5v5 minutes to qualify, levels = replacement levels from another season (war_model.compute_war),
+      with_wpa=False = no win probability yet: wpa, xwpa and clutch stay blank (not 0); wpa_table isn't used."""
     from edge_data import build_table, build_bio_table
-    war = run_season(skaters_path, V04_PARAMS)
+    war = run_season(skaters_path, V04_PARAMS, levels)
     season = int(war["season"].iloc[0])
-    metrics = build_metrics(war, skaters_path)
-    wpa = wpa_table.loc[wpa_table["season"] == season, ["playerId"] + WPA_COLS]
-    metrics = metrics.merge(wpa, on="playerId", how="left")
-    metrics[["wpa", "xwpa"]] = metrics[["wpa", "xwpa"]].fillna(0.0)    # no unblocked shots: 0; Clutch stays blank
+    metrics = build_metrics(war, skaters_path, min_ev_toi)
+    if with_wpa:
+        wpa = wpa_table.loc[wpa_table["season"] == season, ["playerId"] + WPA_COLS]
+        metrics = metrics.merge(wpa, on="playerId", how="left")
+        metrics[["wpa", "xwpa"]] = metrics[["wpa", "xwpa"]].fillna(0.0)    # no unblocked shots: 0; Clutch stays blank
+    else:
+        for c in WPA_COLS:
+            metrics[c] = np.nan
     cards = add_percentiles(metrics)
     cards = add_edge(cards, build_table(edge_dir))
     cards = add_bio(cards, build_bio_table(bio_dir, season + 1))

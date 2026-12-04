@@ -38,6 +38,7 @@ SNAP_ROOT = ROOT / "app_data" / "forecast"
 HEADSHOTS_PATH = ROOT / "app_data" / "headshots.csv"   # NHL photo URL or the silhouette
 RESULTS_PATH = ROOT / "app_data" / "simulator" / "updated" / "current" / "evidence" / "results.csv"   # real scores
 RESULTS_KEY = "updated/current/evidence/results.csv"   # its name in public_simulator's allowlist
+MINUTES_PATH = ROOT / "app_data" / "simulator" / "players.csv"   # toi_input: minutes per game (NHL avgToi or rookie default)
 STANDINGS_URL = os.environ.get("HOCKEY_STANDINGS_URL") or "https://api-web.nhle.com/v1/standings/now"
 EASTERN = ZoneInfo("America/New_York")
 GAMES = 84                                              # games per team in 2026-27
@@ -144,9 +145,13 @@ HELP = {
     "G range": "8 simulated seasons in 10 end between these goal totals",
     "A range": "8 simulated seasons in 10 end between these assist totals",
     "P range": "8 simulated seasons in 10 end between these point totals",
-    "P/60 preseason": "Points per 60 minutes on the ice, as projected before the season",
-    "P/60 updated": "Points per 60 minutes on the ice, updated with this season's real goals and assists",
 }
+PPG_HELP = ("Points per game. Analysts often use points per 60 minutes of ice time instead; this is the same rate "
+            "converted to a typical game for this player. Computed as points per 60 x his minutes per game / 60, with "
+            "minutes per game from the NHL's average ice time for him (a typical rookie's minutes if he has no NHL "
+            "average yet).")
+HELP["Pts/game (preseason)"] = PPG_HELP + " Preseason: as projected before the season."
+HELP["Pts/game (updated)"] = PPG_HELP + " Updated: with this season's real goals and assists."
 
 
 def column_help(df, numbers=(), one_decimal=()):
@@ -217,6 +222,23 @@ def logo_html(team, live):
     if dark:
         url = url.replace("_light.svg", "_dark.svg")
     return f"<span class='lf-logo' style='background-image:url({url})'></span>"
+
+
+@st.cache_data(show_spinner=False)
+def load_minutes(stamp):
+    """playerId -> minutes per game (toi_input) from the public simulator bundle, checked against public_simulator's
+    allowlist. Skaters only (a goalie's toi_input is games per 82). Empty if the file is missing or fails the check."""
+    if not MINUTES_PATH.exists():
+        return pd.Series(dtype=float)
+    _pf()
+    import public_simulator as PS
+    try:
+        s = pd.read_csv(MINUTES_PATH)
+        PS.check_names(s.columns, PS.CSV_COLS["players.csv"], "players.csv")
+    except (ValueError, OSError):
+        return pd.Series(dtype=float)
+    s = s[s["position"] != "G"]
+    return s.set_index("playerId")["toi_input"].astype(float)
 
 
 @st.cache_data(show_spinner=False)
@@ -488,16 +510,23 @@ def show_team(entries, latest):
     show = pd.DataFrame({"Photo": photos(r["playerId"]), "Player": r["name"], "Pos": r["position"],
                          "Age": r["age"].round().astype("Int64"), "Preseason OVR": r["ovr"], "GP": r["gp"],
                          "G": r["g"], "A": r["a"], "P": r["g"] + r["a"],
-                         "Proj G": combo("season_g"), "Proj A": combo("season_a"), "Proj P": combo("season_p"),
-                         "P/60 preseason": r["pre_p60"].round(2), "P/60 updated": r["upd_p60"].round(2)})
+                         "Proj G": combo("season_g"), "Proj A": combo("season_a"), "Proj P": combo("season_p")})
+    minutes = load_minutes(MINUTES_PATH.stat().st_mtime if MINUTES_PATH.exists() else 0)
+    mpg = r["playerId"].map(minutes)
+    ppg = []
+    if mpg.notna().any():                      # no public minutes: the two columns are left out
+        show["Pts/game (preseason)"] = (r["pre_p60"] * mpg / 60).round(2)
+        show["Pts/game (updated)"] = (r["upd_p60"] * mpg / 60).round(2)
+        ppg = ["Pts/game (preseason)", "Pts/game (updated)"]
     st.markdown(f"**{team} skaters** (as of games through {nice(latest)})")
-    st.dataframe(show, hide_index=True, width="stretch", row_height=PHOTO_ROW,
-                 column_config=column_help(show, numbers=["Age", "Preseason OVR", "GP", "G", "A", "P",
-                                                          "P/60 preseason", "P/60 updated"]))
+    cfg = column_help(show, numbers=["Age", "Preseason OVR", "GP", "G", "A", "P"])
+    for c in ppg:                              # always two decimals (1.00, not 1)
+        cfg[c] = st.column_config.NumberColumn(c, help=HELP[c], format="%.2f")
+    st.dataframe(show, hide_index=True, width="stretch", row_height=PHOTO_ROW, column_config=cfg)
     st.caption("G, A, P: real goals, assists and points so far. Proj: \"50 (40-60)\" means a projected 50 by the end of "
                "the season, with 8 simulated seasons in 10 between 40 and 60. The table is sorted by projected points; "
-               "the Proj columns are text, so clicking their headers sorts them as text, not by number. P/60: points "
-               "per 60 minutes, preseason vs. updated with this season's games. Hover over a column name for more.")
+               "the Proj columns are text, so clicking their headers sorts them as text, not by number. Pts/game: points "
+               "per game, preseason vs. updated with this season's games. Hover over a column name for more.")
     g = p[(p["team"] == team) & (p["position"] == "G")].sort_values("gp", ascending=False)
     if len(g):
         st.markdown(f"**{team} goalies**")

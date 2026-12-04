@@ -67,6 +67,32 @@ def download_pbp(seasons, raw_dir, pause=0.3, log_every=250):
     return done, failed, time.time() - clock
 
 
+def download_pbp_games(game_ids, raw_dir, pause=0.3, log_every=50):
+    """Add-only (notebook 35): save the play-by-play of the listed games only, e.g. a season in progress's final games
+    (game_ids() assumes 1,312 games; 2026-27 has 1,344, and unplayed games must not be saved). Same safety as
+    download_pbp: games already saved are skipped, a game is written to a temporary file and renamed only when complete,
+    failures are listed and tried again on the next run. Returns (downloaded, failed, seconds)."""
+    todo = [int(g) for g in game_ids if not pbp_path(raw_dir, int(g)).exists()]
+    print(f"{len(todo):,} new games to download (about {len(todo) * (pause + 0.4) / 60:.1f} minutes)")
+    clock, done, failed = time.time(), 0, []
+    for i, g in enumerate(todo, 1):
+        data = fetch_url(PBP_URL.format(game_id=g), g)
+        if not data or "plays" not in data or data.get("gameState") not in ("OFF", "FINAL"):
+            failed.append(g)                               # not available or not final yet: not saved
+        else:
+            p = pbp_path(raw_dir, g)
+            p.parent.mkdir(parents=True, exist_ok=True)
+            tmp = p.with_suffix(".tmp")
+            with gzip.open(tmp, "wt") as f:
+                json.dump(data, f)
+            tmp.rename(p)
+            done += 1
+        if i % log_every == 0 or i == len(todo):
+            print(f"  {i:,} / {len(todo):,} ({(time.time() - clock) / 60:.1f} min)", flush=True)
+        time.sleep(pause)
+    return done, failed, time.time() - clock
+
+
 def load_game(raw_dir, game_id):
     with gzip.open(pbp_path(raw_dir, game_id), "rt") as f:
         return json.load(f)
