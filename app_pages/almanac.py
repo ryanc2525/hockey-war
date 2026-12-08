@@ -31,12 +31,14 @@ importlib.reload(compare)                   # after player_card, because compare
 from player_card import draw_card
 from compare import compare_rows, compare_notes, compare_html
 from public_headshots import SILHOUETTE                  # the built-in silhouette (no photo)
+import public_names as PN                                # NHL spellings (MoneyPuck drops accented letters)
 
 CARDS_PATH = ROOT / "app_data" / "cards.csv"
 SHOT_GRID_PATH = ROOT / "app_data" / "shot_grid.csv"        # pre-counted 5 ft cells (notebook 12)
 SHOT_TOTALS_PATH = ROOT / "app_data" / "shot_totals.csv"    # unblocked shots and goals per player-season
 HEADSHOTS_PATH = ROOT / "app_data" / "headshots.csv"        # NHL photo URL or the silhouette (notebook 29)
 IN_PROGRESS_PATH = ROOT / "app_data" / "cards_in_progress.json"   # the season in progress (notebook 35)
+NAMES_PATH = ROOT / "app_data" / "names.csv"                # NHL spellings by playerId (public_names.py)
 
 
 def mtime(path):
@@ -45,11 +47,12 @@ def mtime(path):
 
 
 @st.cache_data
-def load_cards(cards_mtime, totals_mtime):
+def load_cards(cards_mtime, totals_mtime, names_mtime=None):
     """Read the card table once; Streamlit reruns this script on every click, so cache it.
     Returns every player-season (with shot-map totals), plus one row per player for the search list.
     The mtimes aren't used inside; they're part of the cache key, so a changed file is read again."""
     cards = pd.read_csv(CARDS_PATH)
+    cards = PN.fix_names(cards, PN.load_names(NAMES_PATH))     # "Tim Sttzle" -> "Tim Stützle"; nothing else changes
     totals = pd.read_csv(SHOT_TOTALS_PATH)
     cards = cards.merge(totals, on=["playerId", "season"], how="left")
     shot_cols = ["unblocked_shots", "unblocked_goals", "oz_shots"]
@@ -156,7 +159,8 @@ def pick(prefix, label):
     return row
 
 
-cards, players = load_cards(mtime(CARDS_PATH), mtime(SHOT_TOTALS_PATH))
+cards, players = load_cards(mtime(CARDS_PATH), mtime(SHOT_TOTALS_PATH),
+                             mtime(NAMES_PATH) if NAMES_PATH.exists() else None)
 shot_grid = load_shot_grid(mtime(SHOT_GRID_PATH))
 headshots = load_headshots(mtime(HEADSHOTS_PATH) if HEADSHOTS_PATH.exists() else 0)
 live = load_in_progress(mtime(IN_PROGRESS_PATH) if IN_PROGRESS_PATH.exists() else 0)

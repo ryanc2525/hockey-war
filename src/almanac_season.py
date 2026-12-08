@@ -241,14 +241,18 @@ def export_season(cards, grid, totals, meta, app_dir, raw_columns, slim_copy_pat
         slim_copy_path; its lines replace this season's lines in app_data/cards.csv;
       - shot_grid.csv and shot_totals.csv: this season's lines replaced;
       - cards_in_progress.json: the meta (allowlist-checked).
+    Names: accent-damaged MoneyPuck names get the NHL spelling from app_dir/names.csv when it exists (public_names).
     Checks: check_app_table (no raw MoneyPuck column), check_shot_tables, check_meta, and every other season's rows
     unchanged (lines byte for byte, and the parsed tables equal). Files are written to .partial first and moved into
     place (os.replace). Returns a small report.
     """
     from player_card import export_app_table
+    from public_names import load_names
     app_dir = Path(app_dir)
     season = int(meta["season"])
-    slim = export_app_table(cards, slim_copy_path, by_season=True)          # notebook 09's path, private copy
+    # NHL spellings for accent-damaged MoneyPuck names (Autonomous Run 1, step 3): app_data/names.csv if it exists
+    names = load_names(app_dir / "names.csv")
+    slim = export_app_table(cards, slim_copy_path, by_season=True, names=names)   # notebook 09's path, private copy
     check_app_table(slim, raw_columns)
     check_shot_tables(grid, totals)
     check_meta(meta)

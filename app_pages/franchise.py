@@ -788,6 +788,21 @@ def color_change(v):
     return "color: #2E7D32; font-weight: 700" if v > 0 else ("color: #C62828; font-weight: 700" if v < 0 else "color: #8A94A6")
 
 
+@st.cache_data(show_spinner=False)
+def progression_names(ids):
+    """NHL spellings for the progression tables (their names come from the ratings file, built from MoneyPuck,
+    which drops accented letters): app_data/names.csv plus the private profiles (this tab is local only)."""
+    import public_names as PN
+    return {**PN.local_names(ids, PN.profile_dirs(ROOT)), **PN.load_names(ROOT / "app_data" / "names.csv")}
+
+
+def fix_progression_names(t):
+    """A copy of a progression table with accent-damaged names fixed ("Tim Sttzle" -> "Tim Stützle"); nothing else
+    changes."""
+    import public_names as PN
+    return PN.fix_names(t, progression_names(tuple(sorted(int(p) for p in t["playerId"]))))
+
+
 def progression_tab(team, story_state, rkey, rng, ikey, trade_ids, sit_out, lineup, seed, trades):
     if not all(p.exists() for p in PROGRESSION_FILES):
         st.info("Progression runs locally for now. Its engine refits the rating models from 18 seasons of real "
@@ -807,7 +822,7 @@ def progression_tab(team, story_state, rkey, rng, ikey, trade_ids, sit_out, line
         return
     with st.spinner("Building the progression engine and re-projecting every player..."):
         t = run_progression(story_state["key"])
-    t = t.copy()
+    t = fix_progression_names(t)
     t["team"] = team_now(t.set_index("playerId")["team"], trades, trade_ids).to_numpy()   # after the trades in effect
     d = t[t["team"] == team].copy()
     d = d.sort_values(["ovr_after", "ovr_before"], ascending=False)
@@ -835,7 +850,7 @@ def progression_tab(team, story_state, rkey, rng, ikey, trade_ids, sit_out, line
                                                 "t": run_progression_many(ikey, team, trade_ids, sit_out, lineup, seed)}
     pm = st.session_state.get("fr_prog_many_res")
     if pm and pm["key"][:-1] == rkey:
-        m = pm["t"]
+        m = fix_progression_names(pm["t"])
         m = m.assign(team=team_now(m.set_index("playerId")["team"], trades, trade_ids).to_numpy())
         m = m[(m["team"] == team)].sort_values("expected_exact_change", ascending=False)
         st.markdown(f"**{team}: expected change over 10,000 seasons**")

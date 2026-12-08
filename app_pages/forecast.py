@@ -36,6 +36,13 @@ def load_forecast(path, file_mtime):
     """Read the forecast table once; Streamlit reruns this script on every click, so cache it.
     file_mtime isn't used inside; it's part of the cache key, so a rewritten file (new notebook 20 run) is read again."""
     table = pd.read_csv(path)
+    # NHL spellings for names MoneyPuck stored without their accented letters ("Tim Sttzle" -> "Tim Stützle"):
+    # app_data/names.csv, plus the private NHL profiles for prospects no public page lists (this tab is local only)
+    if str(ROOT / "src") not in sys.path:
+        sys.path.append(str(ROOT / "src"))
+    import public_names as PN
+    names = {**PN.local_names(table["playerId"], PN.profile_dirs(ROOT)), **PN.load_names(ROOT / "app_data" / "names.csv")}
+    table = PN.fix_names(table, names)
     table["age"] = table["age"].round().astype(int)
     table["type"] = table["prospect"].map({True: "Prospect", False: "NHL"})
     if "status" not in table:                        # a forecast table from before notebook 22

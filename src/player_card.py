@@ -483,11 +483,17 @@ def app_columns(by_season=False):
     return list(dict.fromkeys(cols))       # drop duplicates, keep order
 
 
-def export_app_table(cards, path, by_season=False):
-    """Write the slim card table for the public app and return it. cards = full card table."""
+def export_app_table(cards, path, by_season=False, names=None):
+    """Write the slim card table for the public app and return it. cards = full card table.
+    names (optional, add-only): public_names.load_names' dict. Names that MoneyPuck stored without their accented
+    letters get the NHL spelling ("Tim Sttzle" -> "Tim Stützle"); nothing else changes. None (the default) writes
+    the names exactly as before."""
     from pathlib import Path
     path = Path(path)
     slim = cards[app_columns(by_season)]
+    if names:
+        from public_names import fix_names
+        slim = fix_names(slim, names)
     path.parent.mkdir(parents=True, exist_ok=True)
     slim.to_csv(path, index=False)
     return slim

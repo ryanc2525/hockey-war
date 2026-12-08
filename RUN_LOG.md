@@ -141,3 +141,57 @@ robot visits the site regularly.
 **Important:** the workflow does nothing until you push it to `main` on GitHub. Also, GitHub turns off
 scheduled workflows after 60 days with no commits to the repo; any commit (or the Actions tab) turns it back
 on.
+
+## 3. Step 3: the name-spelling fix
+
+**The problem.** MoneyPuck's files drop accented letters, so the Almanac showed "Tim Sttzle" (and "Tim Stutzle" for
+older seasons), "Michael Brandsegg-Nygrd", "Jani Hakanp" and so on. The NHL's own profiles have the right
+spellings. The Forecast snapshots and the simulator files already used NHL names; the broken ones came only from
+the MoneyPuck-based tables: `app_data/cards.csv` (public), and the private `data/forecast_table_2026-27.csv` and
+`data/ratings_2026-27.csv` (Forecast Players/Teams tabs, Franchise Progression).
+
+**What was built**
+
+- `app_data/names.csv` (new public file, 1,894 players, 47 KB): `playerId, name, variants`. `name` is the NHL
+  first + last name from the saved NHL profiles; `variants` are other spellings the profile stores (some names
+  come in several languages, e.g. the Finnish "Olli Määttä" next to the default "Olli Maatta"). Built by
+  `src/public_names.py` (`export_names`) for every player a page lists (`public_headshots.page_players`). Only NHL
+  data. Its allowlist (`check_public_names`) allows exactly those three columns, one row per player, only
+  players a page lists, and names made of letters from any alphabet (`str.isalpha`, so å, ö, ü, ě pass) plus
+  space, hyphen, apostrophe, period and parentheses.
+- **The display-time rule** (`public_names.fix_name`): a name is replaced with the NHL name only if it is accent
+  damage: it equals an NHL spelling that has accented letters, with those letters deleted ("Sttzle") or with the
+  accents removed ("Stutzle"). Every other name stays exactly as it is. That matters, because about 49 players have
+  a genuinely different name in MoneyPuck (Mitchell Marner vs. the NHL's Mitch Marner, Alex vs. Alexander Kerfoot);
+  those are a choice of name, not broken letters, so they were left alone.
+- The pages map names when they load their tables, so the frozen public files are never rewritten:
+  - `app_pages/almanac.py` (`load_cards`): the search list and the card header;
+  - `app_pages/forecast.py` (`load_forecast`, local only): uses names.csv plus the private NHL profiles, because
+    this tab lists about 900 prospects no public page shows (6 of them had broken names, e.g. "Ales Cech");
+  - `app_pages/franchise.py` (Progression tables, local only): the same.
+- **Exporter, for future weeks:** `player_card.export_app_table` gained an optional `names=` argument (default
+  `None` = byte for byte the old output, tested), and `almanac_season.export_season` now passes
+  `app_data/names.csv` when it exists. So **Ryan's next notebook 35 run writes NHL spellings into the 2026-27 rows
+  of cards.csv** automatically. Older seasons' rows are never rewritten; the display fix covers them.
+
+**Results**
+
+- 19 players changed, 32 (player, spelling) pairs across the three tables, and every one is an accent fix,
+  e.g. Tim Sttzle / Tim Stutzle -> Tim Stützle, Michael Brandsegg-Nygrd -> Michael Brandsegg-Nygård, Olli Mtt ->
+  Olli Maatta, Matj  Blmel -> Matěj Blümel, Juraj Slafkovsk -> Juraj Slafkovský. Plus 6 prospects on the local
+  Forecast tab (Jakub Vaněček, Vladimír Dravecký, Max Pšenička, Vojtěch Hradec, Štěpán Hoch, Aleš Čech).
+- `tests/test_names.py`, 18 tests: the allowlist (including Stützle, Brandsegg-Nygård and a Scandinavian name),
+  the rule on 9 examples, before/after over every name (each change is an accent fix, every other name and every
+  other column unchanged), the exporter default unchanged, and AppTest on all three pages: each shows
+  "Tim Stützle" and "Brandsegg-Nygård", and none shows any accent-damaged spelling as a whole name.
+- Full suite after the change: 87 passed.
+
+**How to check it**
+
+    /opt/anaconda3/envs/hockey/bin/python -m pytest tests/test_names.py -v
+
+**Keeping names.csv current.** New players (call-ups, a new season's cards) need a row. A missing row just keeps
+MoneyPuck's spelling, so nothing breaks. To refresh it (after notebook 29, which saves the NHL profiles):
+
+    cd ~/Documents/hockey-war
+    /opt/anaconda3/envs/hockey/bin/python -c "import sys; sys.path.insert(0, 'src'); from pathlib import Path; import public_names as PN, public_headshots as PH; PN.export_names(PH.page_players('app_data'), PN.profile_dirs(Path('.')), 'app_data/names.csv')"
