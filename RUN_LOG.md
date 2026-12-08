@@ -87,3 +87,22 @@ that moves a simulator number by even the last decimal fails `test_private_bitfo
 **Results**
 
 - Public and private tests: 69 passed in about 100 seconds (the four update-cache rebuilds take most of it).
+- Local tier: the public tests on a `git archive` copy with no private data: passed (about 9 seconds).
+- Fresh virtual environment (the live site's situation): `/tmp/run1-venv`, made with the hockey Python
+  (3.12.15) and only `requirements.txt` plus pytest, from PyPI. Run on a `git archive HEAD` copy in
+  `/tmp/run1-copy`: **63 passed, 4 deselected** (the private ones) in 27 seconds. The versions pip installed
+  match the hockey env exactly (numpy 2.5.3, pandas 3.0.6, scipy 1.18.1, streamlit 1.64.0, matplotlib 3.11.2).
+
+To repeat the fresh-venv check yourself:
+
+    /opt/anaconda3/envs/hockey/bin/python -m venv /tmp/my-venv
+    /tmp/my-venv/bin/pip install -r requirements.txt pytest
+    mkdir /tmp/my-copy && git archive HEAD | tar -x -C /tmp/my-copy
+    cd /tmp/my-copy && /tmp/my-venv/bin/python -m pytest -m "not private and not local"
+
+**Two things to know**
+
+- `data/README.md` is tracked by git (it explains the folder), so the "no data" copy has exactly that one file
+  in `data/`. The local test allows it and nothing else.
+- The bit-for-bit fixture stores text columns (names, teams) as Python objects, so the test loads it with
+  `allow_pickle=True`. That's safe here because it is our own file, made by `tests/make_fixtures.py`.
