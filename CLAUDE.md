@@ -175,7 +175,7 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   pre-sorted by projected points), Players (leaderboard: So far G-A-P text, numeric Proj G/A/P + text ranges;
   skaters by default; Goalies = GP + preseason OVR only, "Goalie projections aren't published yet"). Hover help on
   every st.dataframe header via column_help (HELP dict, written for non-hockey fans). DIVISIONS is a constant
-  (checked against the bundle). Imports only pandas, altair, public_forecast, public_headshots, public_simulator
+  (checked against the bundle). Imports only pandas, altair, public_forecast, public_headshots, public_grading, public_simulator
   (allowlist only) and the standard library, so it runs without data/ (tested on a copy of the repo with no data
   folder). Page-scoped CSS widens the Forecast page to 1200 px.
 - app_pages/simulator.py: the Forecast page's Simulator tab (local AND live): play one season (standings with seeds,
@@ -246,6 +246,46 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
 - player_card.HIDDEN_ROWS: card rows that are computed but not drawn (currently oz_pct_ev).
 - requirements.txt: what app.py needs for Streamlit Community Cloud, pinned to the hockey env (scipy added for
   the live Simulator and Franchise pages).
+- tests/ + pytest.ini (Autonomous Run 1): markers private (needs data/; need(...) skips cleanly) and local (git
+  archive copy with no data/, runs the public tier in a subprocess; allows only the tracked data/README.md). conftest
+  points HOCKEY_STANDINGS_URL at tests/fixtures/standings.json (made-up teams) before any page import, so no test calls
+  the NHL. Pages are tested through app.py + switch_page (test_app_pages.run_page). Bit for bit: tests/make_fixtures.py
+  wrote data/test_fixtures/run_scenario_small.npz (gitignored) from the committed code BEFORE any change and refuses
+  to overwrite; tests/scenarios.py replays it. test_private_update_cache rebuilds every update cache like refresh.py.
+  test_notebook29_guard fails if notebook 29 loses its PF/PS/PH export calls. CI: .github/workflows/tests.yml,
+  python-version "3.12", pip install -r requirements.txt pytest, pytest -m "not private and not local".
+  Run all: /opt/anaconda3/envs/hockey/bin/python -m pytest
+- src/bayes_talent.py + notebook 33 (RESEARCH ONLY, nothing imports it): PyMC hierarchical model of skater talent,
+  walk-forward on nb18's targets (train 2009-11, 2013-17; test 2018, 2021-25; next-season GAR/60, minutes-weighted RMSE
+  on nb18's 3,818 test rows; baselines rebuilt and asserted: nb15 0.27318, nb18 0.26653). theta ~ N(mu_g + X beta_g,
+  sigma_g) with X = nb18's prior inputs (NHLe ppg, log pick, undrafted, experience; NHLe refit through 2017); "pooling"
+  variant without X. League level per season FIXED from the data (a free season effect is confounded with age);
+  Mundlak terms (player mean age, age^2); aging centered like nb15 (chosen on training). NUTS 4 x 1000. Result: 0.2696
+  test (worse than nb18, +0.0031 [+0.0016, +0.0046]); stacking weight 0; better 80% coverage (0.784 vs 0.770).
+  2009 target doesn't converge (one-season window; documented). Needs pymc 6.4 + arviz 1.3 (hockey env only).
+- src/public_names.py + app_data/names.csv (TRACKED, playerId, name, variants from the saved NHL profiles): display
+  fix for MoneyPuck's accent damage ("Sttzle", "Stutzle" -> Stützle). fix_name replaces a name only if it equals an
+  ACCENTED NHL spelling with its accented letters deleted or folded; real name differences (Mitch/Mitchell) stay.
+  Applied at load time in almanac.py (load_cards), forecast.py (+ private profiles, local), franchise.py
+  (Progression). player_card.export_app_table(names=None) is add-only; almanac_season.export_season passes names.csv,
+  so notebook 35 writes NHL spellings into new rows. Allowlist: str.isalpha letters + space - ' . ( ). Refresh with
+  PN.export_names(PH.page_players("app_data"), PN.profile_dirs(ROOT), "app_data/names.csv") when new players appear.
+- src/grading.py + notebook 36 (forecast grading, weekly after notebook 29): per entry with an update cache, rebuilds
+  the per-game chances with BX.win_probabilities (entry seed, n_sims, trades, sit-outs) and ASSERTS the replay gives
+  the entry's teams.csv points exactly; preseason rival = same call with updated=None ("Preseason ratings, with the
+  entry's rosters"); pace = log5 of points % + home ice; home ice = game_probabilities(0) (54.1%). Log loss, Brier,
+  hit rate per game (bootstrap by game) and team points RMSE (bootstrap by TEAM), 2,000 resamples, 95%, paired diff
+  vs the forecast. 2026-11-09 (no cache): team points only. Results from the newest entry's evidence/results.csv.
+  Writes app_data/grading/<results through>/ (summary.csv + meta.json, TRACKED, never overwritten) via
+  src/public_grading.py (pandas only: allowlist, write_grading, read_latest, intervals_overlap) and the private
+  data/grading/<date>/games.csv (ignored). The Latest forecast page's "How accurate has this been?" expander reads
+  the newest folder (hidden with a note if none); "Too few games to tell yet" when the forecast's interval overlaps
+  a rival's.
+- scripts/keep_awake.py + .github/workflows/keep_awake.yml: Playwright (pinned 1.65.3) visits the live site every 4
+  hours (cron "23 */4 * * *" + manual run) and clicks "Yes, get this app back up!" if it is asleep. Works only after
+  a push; GitHub pauses schedules after 60 days without repo activity.
+- Branch auto-run-1: Autonomous Run 1 (tests/CI, notebooks 33 and 36, names fix, keep-awake, docs). RUN_LOG.md is
+  its plain-English record (decisions, installs, next steps, study guide).
 
 ## Environment
 Mac. Always use the conda env Python: /opt/anaconda3/envs/hockey/bin/python
@@ -267,7 +307,9 @@ plain language, one step at a time.
    (projections, OVR, team odds) and real NHL game stats may be public. Also public: the simulator bundle
    app_data/simulator/ (src/public_simulator.py, its own allowlist; model outputs and NHL data only, ice time from
    the NHL, never MoneyPuck) and app_data/headshots.csv (src/public_headshots.py: playerId + NHL photo URL or the
-   built-in silhouette; no image files). Forecast allowlist:
+   built-in silhouette; no image files). Also app_data/names.csv (src/public_names.py: playerId + NHL name
+   spellings) and app_data/grading/<date>/ (src/public_grading.py: forecast scores, game counts, intervals only).
+   Forecast allowlist:
    - players.csv: playerId, name, team, position, age, ovr, gp, g, a, rest_g, rest_g_p10, rest_g_p90,
      rest_a, rest_a_p10, rest_a_p90, rest_p, rest_p_p10, rest_p_p90, season_g, season_g_p10,
      season_g_p90, season_a, season_a_p10, season_a_p90, season_p, season_p_p10, season_p_p90,

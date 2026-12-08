@@ -107,40 +107,96 @@ To repeat the fresh-venv check yourself:
 - The bit-for-bit fixture stores text columns (names, teams) as Python objects, so the test loads it with
   `allow_pickle=True`. That's safe here because it is our own file, made by `tests/make_fixtures.py`.
 
-## 5. Step 5: keeping the live site awake
+## 2. Step 2: the Bayesian talent model (notebook 33)
 
-(Step 5 ran in a helper agent while step 2's model was being built, so it was committed before step 2.)
+**The question.** Notebooks 15 and 18 estimate each skater's true talent by blending his last three seasons and
+pulling him toward an expected level. How hard to pull was tuned by backtest. The textbook alternative is a
+**Bayesian hierarchical model**, where the pull is learned from the data: players are assumed to come from a
+group (forwards or defensemen), and the model estimates the group's spread at the same time as every player's
+talent. Does it predict next season better?
 
-**What was built, and why.** Streamlit Community Cloud puts a free app to sleep when nobody visits it for
-12 hours (the docs' "App hibernation" section:
-https://docs.streamlit.io/deploy/streamlit-community-cloud/manage-your-app). The next visitor then sees a
-"Yes, get this app back up!" button and has to wait. A recruiter clicking your link might give up. So a small
-robot visits the site regularly.
+**What was built**
 
-**Files**
+- `src/bayes_talent.py` (research only; nothing in the app or the forecast imports it) and
+  `notebooks/33_bayesian_talent.ipynb` (a beginner explanation before every code cell).
+- **Same test as notebook 18, checked first.** The notebook rebuilds notebook 15's and notebook 18's test errors
+  by calling their own functions and stops unless they match: 0.27318 and 0.26653 (they did, to 1e-4). Same
+  target (next season's GAR/60, which is WAR/60 times 6), same rows (300+ minutes in the target season and a
+  season the year before: 3,818 test player-seasons), same metric (minutes-weighted RMSE), same seasons (train
+  targets 2009-11 and 2013-17, test 2018 and 2021-25).
+- **The model**, fit separately for every target season on the three seasons before it (walk-forward, so it
+  never sees the future):
+  - GAR/60 of player i in season s = league level of season s + talent of i + aging(age) + noise;
+  - noise has a part that shrinks with minutes (sampling luck) and a floor (real year-to-year change), the shape
+    notebook 17 found;
+  - talent ~ Normal(group center + player information x beta, sigma). The player information is notebook 18's
+    (pre-NHL scoring translated by NHLe, log draft pick, undrafted, NHL experience), with NHLe factors refit on
+    training seasons only, like notebook 18. That is the main ("regression") version. A second ("pooling")
+    version leaves the player information out (Ryan's amendment 1);
+  - aging: a quadratic curve per group, centered at 27, plus the player's average age in the window in the group
+    center (a "Mundlak" term), so the curve is learned from how the same player changes.
+- **Sampler:** NUTS (PyMC's default), 4 chains of 1,000 draws after 1,000 warm-up steps, for all 28 main fits
+  (14 targets x 2 versions) and every extra fit. Each fit took 9 to 22 seconds, so ADVI was never needed for
+  speed (amendment 2 is covered by the side-by-side comparison below).
 
-- `scripts/keep_awake.py`: opens https://hockey-almanac.streamlit.app/ in a headless (invisible) Chrome using
-  Playwright. If the app is up, it prints "awake already". If the sleep page shows, it clicks the wake button
-  and waits for the app ("was asleep, clicked wake, now up"). Otherwise it prints "failed: ..." and exits with
-  code 1. It only visits and clicks that one button.
-- `.github/workflows/keep_awake.yml`: GitHub runs the script every 4 hours (at minute 23, UTC), and you can
-  also start it by hand from the Actions tab ("Run workflow").
+**Results** (notebook 33 as saved: a fresh run of 10.6 minutes; the first fresh run took 11.1)
 
-**Results**
+| Model | Train error | Test error | vs. notebook 18 (95% interval) | vs. notebook 15 |
+|---|---|---|---|---|
+| Notebook 15 | 0.2587 | 0.2732 | +0.0067 (+0.0049 to +0.0084) | |
+| Notebook 18 (live) | 0.2515 | 0.2665 | | -0.0067 |
+| Bayes, regression (main) | 0.2538 | 0.2697 | +0.0032 (+0.0016 to +0.0047) | -0.0035 (-0.0057 to -0.0013) |
+| Bayes, pooling | 0.2571 | 0.2727 | +0.0062 (+0.0041 to +0.0083) | -0.0004 (-0.0020 to +0.0011) |
+| Average (Bayes + nb18) | 0.2521 | 0.2671 | +0.0006 (-0.0002 to +0.0014) | |
+| Stacked (w = 0.00) | 0.2515 | 0.2665 | 0 | |
 
-- Local run against the live site: `Visiting https://hockey-almanac.streamlit.app/` then `awake already`
-  (exit code 0, about 5 seconds). The site was awake, so the click-to-wake path has not been seen on a real
-  sleeping app yet. A run against a made-up address printed `failed: Page.goto: net::ERR_NAME_NOT_RESOLVED`
-  and exited with 1, as it should.
-- The YAML file parses (`yaml.safe_load`).
+Intervals: bootstrap over players, 2,000 resamples. NUTS runs its 4 chains in parallel processes, so a rerun
+can move the last digit (the first fresh run gave 0.2696 for the main model); every conclusion is the same.
 
-**How to check it**
+- **80% ranges:** the main model's caught 78.4% of test seasons (forwards 78.5%, defensemen 78.2%); notebook 18
+  with notebook 17's ranges caught 77.0% (defensemen 75.1%). Pooling: 78.5%.
+- **Sampler checks:** all 6 test fits and 7 of 8 training fits passed (R-hat at most 1.010, bulk ESS at least
+  856, no divergences). The 2009-10 target failed in both versions (R-hat 1.07 and 1.14; 1.23 in the first run). Its window has a single season, so each
+  player has one row, and the model can't separate "talents are spread out" from "one season is noisy". A
+  longer warm-up (3,000 steps) only got R-hat to 1.08, so it's the data, not the sampler. Section 9b of the
+  notebook redoes the two training-season choices without 2009-10 and gets the same answers.
+- **Posterior predictive check** (2025-26 fit, in-sample): the 10-90 ranges hold 82% to 93% of real seasons by
+  minutes band, a little wide in-sample; out of sample (above) they are right at 80%.
+- **Prior sensitivity:** priors 1/3 and 3 times as wide change test error by at most 0.0001 and coverage by
+  at most 0.004.
+- **NUTS vs. ADVI on 2025-26:** NUTS error 0.2557 (coverage 79.4%) in 12.2 s; ADVI 0.3175 (coverage 98.1%) in
+  5.6 s. The approximation was twice as fast and much worse (its ranges far too wide).
+- **Hockey check** (fit on 2023-24 to 2025-26, ranked for 2026-27): McDavid, Matthews, Draisaitl, Caufield,
+  Pastrnak, MacKinnon, Kucherov, Kaprizov, Jack Hughes, Robertson at the top. No fringe player in the top 20
+  (smallest 3-season minutes 3,297). The top 15 are all forwards; the top defensemen are Makar, Dahlin, Quinn Hughes,
+  Fox and Werenski. Defensemen sit lower on this scale, as in the WAR model itself (regulars: forwards average
+  0.043 WAR/60, defensemen 0.014).
 
-    /opt/anaconda3/envs/hockey/bin/python scripts/keep_awake.py
+**Verdict: not adopted.** It beats notebook 15 but loses to notebook 18 beyond noise, and a stacking weight fit
+on training seasons puts 0% on it. Nearly all of notebook 18's gain over notebook 15 comes from the player
+information, not from the Bayesian method (the pooling version is no better than notebook 15). Its real
+strength is calibrated ranges, which is a candidate for later.
 
-**Important:** the workflow does nothing until you push it to `main` on GitHub. Also, GitHub turns off
-scheduled workflows after 60 days with no commits to the repo; any commit (or the Actions tab) turns it back
-on.
+**Decisions**
+
+- **League level fixed per season from the data.** The first version let each season have a free shift, and the
+  aging curve came out as nonsense (forwards peaking at 21, test error 0.296). Inside a three-season window, a
+  player is one year older every season, so "the league got better" and "players improve with age" can't be
+  separated. Fixing the level from the data (minutes-weighted league GAR/60 per season) solved it. The free
+  version is kept as an option and shown in notebook section 4.
+- **Age is not in the player information X** (it is already in the aging curve and the Mundlak term), so it
+  isn't counted twice.
+- **Centering the aging curve** (removing the average yearly change, as notebook 15 does) was chosen on training
+  seasons only: 0.2538 centered vs. 0.2541 not.
+- **Disclosure:** while debugging, single fits on 2025-26 (a test season) were looked at; that is how the aging
+  problem was found. The fixes came from the model's logic, and every choice in the notebook is made on training
+  seasons, but the test seasons were not perfectly untouched during development.
+- **Install:** PyMC 6.4.0 and ArviZ 1.3.0 from conda-forge into the hockey env (see section 9).
+
+**How to check it:** open the notebook, or rerun it (about 11 minutes):
+
+    cd ~/Documents/hockey-war
+    /opt/anaconda3/envs/hockey/bin/jupyter nbconvert --to notebook --execute --inplace notebooks/33_bayesian_talent.ipynb
 
 ## 3. Step 3: the name-spelling fix
 
@@ -195,3 +251,266 @@ MoneyPuck's spelling, so nothing breaks. To refresh it (after notebook 29, which
 
     cd ~/Documents/hockey-war
     /opt/anaconda3/envs/hockey/bin/python -c "import sys; sys.path.insert(0, 'src'); from pathlib import Path; import public_names as PN, public_headshots as PH; PN.export_names(PH.page_players('app_data'), PN.profile_dirs(Path('.')), 'app_data/names.csv')"
+
+## 4. Step 4: forecast grading (notebook 36)
+
+**The question.** Every weekly entry gave a win chance for every game still to come. Some of those games have now
+been played. Is the forecast any good, and is it better than simple guesses?
+
+**What was built**
+
+- `src/grading.py` (private computing, used by notebook 36):
+  - For every entry that has an update cache (Nov 10, Nov 15, Nov 30), it replays the simulation with the entry's
+    own seed, number of seasons (10,000), trades and sit-outs, through `boxscore.win_probabilities` (the same
+    per-game chances the Franchise calendar shows). **Before using it, it checks that the replay gives exactly the
+    projected points the entry published** (all 32 teams, bit for bit), and stops if not. All three matched.
+  - Three rivals on the same games:
+    - "Preseason ratings, with the entry's rosters": the same call with `updated=None`, so the same trades,
+      sit-outs and real results so far, but preseason player ratings and the preseason team bonus;
+    - "Pace": each team's points percentage so far, turned into a win chance with the log5 formula, plus home ice
+      on the log-odds scale;
+    - "Home ice only": every team equal (the game model's chance at a strength edge of 0, which is 54.1% for the
+      home team).
+  - Scores per game: log loss, Brier score and hit rate of the home team's win chance (overtime and shootout wins
+    count). Per team: RMSE of real points minus expected points over the games since.
+  - 95% bootstrap intervals with 2,000 resamples, and the paired difference to the forecast on the same resamples.
+  - The Nov 9 entry was backfilled and has no update cache, so its per-game chances can't be rebuilt. It is
+    graded on team points only, from its projected points per remaining game. The Dec 7 entry has no games after
+    it yet and shows as 0 games.
+- `src/public_grading.py` (pandas only, safe for the live site): the allowlist (exact columns `entry, method,
+  metric, value, lo, hi, n_games, n_teams, diff, diff_lo, diff_hi`; known methods and metrics only; dates as
+  entries; whole numbers of games; the raw-stat word guard from public_forecast), `write_grading` (temporary
+  folder, read back, check again, then rename; refuses to overwrite), `read_latest`, `intervals_overlap`.
+- `app_data/grading/2026-12-07/` (new public folder, 2 files, about 10 KB): `summary.csv` and `meta.json`. Only
+  scores, game counts and intervals. Never overwritten. The private per-game table is in
+  `data/grading/2026-12-07/games.csv` (gitignored).
+- `notebooks/36_forecast_grading.ipynb`: the grading with a beginner explanation before every code cell, a "which
+  differences are real" table, a calibration check, the reading of the results, and the publish cell. Runs fresh
+  in 0.8 minutes.
+- The Latest forecast page (`app_pages/latest_forecast.py`) gained a **"How accurate has this been?"** expander
+  under the tabs: pick an entry and a score; a table shows each method's score, its 95% interval, the number of
+  games, and the difference to the forecast with its interval. Every header has hover help written for
+  non-hockey fans. When the forecast's interval overlaps another method's, a "Too few games to tell yet" note
+  names them (Ryan's rule). If there is no report card, the expander says so and shows nothing else. The "What
+  this is and isn't" line "Accuracy grading comes later" now points to the new section.
+- `tests/test_grading.py`, 19 tests (18 public, 1 private): the published files pass the check; intervals contain
+  the score; the check refuses 8 kinds of bad change; writing never overwrites; `read_latest` skips a folder that
+  fails; the page shows the expander; and (private) a fresh grading equals the published numbers to 1e-12.
+
+**Results (games through Dec 7, 2026)**
+
+| Entry | Games | Forecast log loss | Preseason | Pace | Home ice only |
+|---|---|---|---|---|---|
+| Nov 10 | 193 | 0.689 (0.652 to 0.726) | 0.688 | 0.722 | 0.706 |
+| Nov 15 | 155 | 0.682 (0.641 to 0.726) | 0.678 | 0.724 | 0.700 |
+| Nov 30 | 50 | 0.592 (0.526 to 0.667) | 0.628 | 0.613 | 0.703 |
+
+- The forecast is clearly better than home ice only on Nov 30 (difference 0.111, interval 0.034 to 0.178) and
+  clearly better than pace on Nov 15 (0.042, interval 0.007 to 0.080).
+- Against the preseason ratings there is **no clear difference yet**. On Nov 30 the forecast is ahead (0.592 vs
+  0.628) but the paired interval (-0.013 to 0.080) includes 0.
+- Calibration (Nov 10 entry): home teams won 44% of the 193 games since, while the model gives two equal teams 54%
+  at home (51% over the whole season so far). That is about 2.5 standard errors, worth watching, not yet a
+  reason to change anything.
+
+**Decisions**
+
+- Team points RMSE intervals resample **teams**, not games. Resampling games and summing per team counts some
+  games twice, which makes every team's miss bigger; in a first try every interval sat entirely above its own
+  estimate (3.68 with interval 3.88 to 5.92). The per-game scores resample games, as planned.
+- The "too few games to tell yet" note follows Ryan's wording: it shows when the forecast's interval overlaps a
+  rival's. The table also shows the paired difference, which is a sharper test; notebook 36 section 4 lists
+  which paired differences leave out 0.
+- Pace and home ice get the league's overtime chance for their expected points (the game model's 22.0% at an
+  even edge), so their expected points per game add to 2.22, like the game model's.
+- The page reads only `app_data/grading/`, so it works on the live site. Notebook 29 was not changed.
+
+**How to check it**
+
+    /opt/anaconda3/envs/hockey/bin/python -m pytest tests/test_grading.py -v
+
+**Every week, after notebook 29:** run notebook 36 (top to bottom), then commit `app_data/grading/`. It grades
+every entry against the newest results, so the intervals narrow as games pile up. Each run writes a new dated
+folder and never changes an old one; the page shows the newest.
+
+## 5. Step 5: keeping the live site awake
+
+(Step 5 ran in a helper agent while step 2's model was being built, so it was committed before step 2.)
+
+**What was built, and why.** Streamlit Community Cloud puts a free app to sleep when nobody visits it for
+12 hours (the docs' "App hibernation" section:
+https://docs.streamlit.io/deploy/streamlit-community-cloud/manage-your-app). The next visitor then sees a
+"Yes, get this app back up!" button and has to wait. A recruiter clicking your link might give up. So a small
+robot visits the site regularly.
+
+**Files**
+
+- `scripts/keep_awake.py`: opens https://hockey-almanac.streamlit.app/ in a headless (invisible) Chrome using
+  Playwright. If the app is up, it prints "awake already". If the sleep page shows, it clicks the wake button
+  and waits for the app ("was asleep, clicked wake, now up"). Otherwise it prints "failed: ..." and exits with
+  code 1. It only visits and clicks that one button.
+- `.github/workflows/keep_awake.yml`: GitHub runs the script every 4 hours (at minute 23, UTC), and you can
+  also start it by hand from the Actions tab ("Run workflow").
+
+**Results**
+
+- Local run against the live site: `Visiting https://hockey-almanac.streamlit.app/` then `awake already`
+  (exit code 0, about 5 seconds). The site was awake, so the click-to-wake path has not been seen on a real
+  sleeping app yet. A run against a made-up address printed `failed: Page.goto: net::ERR_NAME_NOT_RESOLVED`
+  and exited with 1, as it should.
+- The YAML file parses (`yaml.safe_load`).
+
+**How to check it**
+
+    /opt/anaconda3/envs/hockey/bin/python scripts/keep_awake.py
+
+**Important:** the workflow does nothing until you push it to `main` on GitHub. Also, GitHub turns off
+scheduled workflows after 60 days with no commits to the repo; any commit (or the Actions tab) turns it back
+on.
+
+## 6. Step 6: docs
+
+- **README.md:** a "What this project shows" line under the status; notebook 33's result (table, "not adopted")
+  in Forecast Phase 1; notebook 36's report card in Accuracy; the Bayesian model under "Tested and not
+  adopted"; seven new rows in Methods (hierarchical regression, posterior checks and ADVI, ensembles, gradient
+  boosting for expected goals, scoring rules for the live forecast, software testing); "Planned" keeps only what
+  isn't done; a Testing section; notebook rows 33 to 36 (34 and 35 were missing); Limitations, Roadmap, Tools and
+  the repo structure brought up to date. Every number was copied from the saved notebook outputs. Two outdated
+  lines were corrected (decision 16).
+- **CLAUDE.md:** entries for the tests, bayes_talent, public_names, grading/public_grading, the keep-awake
+  workflow and this branch, in the existing style; rule 4's public list now names app_data/names.csv and
+  app_data/grading/; the Latest forecast entry lists public_grading among its imports.
+- **RUN_LOG.md:** this file.
+
+## 7. Step 7: independent review
+
+(Filled in by the reviewer subagent and then by the fixes; see below.)
+
+## 8. Decisions made without Ryan
+
+Every choice the run made on its own, with the options and the reason. (Step-specific decisions are also in
+each step's section.)
+
+| # | Decision | Options considered | Why |
+|---|---|---|---|
+| 1 | CI uses `python-version: "3.12"` | the exact "3.12.15"; "3.x" | Ryan's note: the minor version is what must match the hockey env (3.12.15); an exact patch may not exist on GitHub's runners, and "3.x" could jump to 3.13 |
+| 2 | The no-data copy test allows exactly `data/README.md` | allow nothing; untrack the file | The file is tracked on purpose (it explains the folder); untracking would change main |
+| 3 | The bit-for-bit fixture is loaded with `allow_pickle=True` | save text columns as fixed-width strings | It's our own file; changing how it's saved would mean regenerating it after changes, which defeats its purpose |
+| 4 | `.gitignore` gains `data/test_fixtures/` and `data/grading/` | rely on the existing patterns | data/ is ignored by file patterns, not as a whole folder, so new subfolders could have been tracked by accident |
+| 5 | Playwright pinned to 1.65.3 in the keep-awake workflow | unpinned | The version tested locally; an unpinned upgrade could break the selector silently |
+| 6 | Keep-awake runs every 4 hours (cron "23 */4 * * *") | every 12 hours; hourly | Streamlit sleeps apps after 12 hours without traffic; 4 hours leaves room for GitHub's delayed or skipped scheduled runs without wasting minutes. Minute 23 avoids the top-of-hour rush |
+| 7 | Names: parentheses allowed in names.csv | letters, space, - ' . only | One real NHL name has them ("Anthony (AJ) Spellacy") |
+| 8 | Names: only accented NHL spellings count for the fix | any spelling the profile stores | The looser rule turned "Cameron" into "Cam" through a plain variant; that's a different name, not broken letters |
+| 9 | Notebook 33: league level fixed per season | free season effect | A free effect is confounded with age inside a 3-season window (section 2) |
+| 10 | Notebook 33: NUTS for every fit, ADVI only in the comparison | ADVI for speed | Fits took 9 to 22 seconds, so speed wasn't a problem, and ADVI was much worse |
+| 11 | Notebook 33: 2009-10 kept, documented, choices rechecked without it | drop it; force convergence | Dropping it would quietly change the training set notebook 18 uses; it can't converge with one season of data |
+| 12 | Grading: team points intervals resample teams | resample games (the plan) | Resampling games inflates each team's miss; the first try put every interval above its own estimate |
+| 13 | Grading: Nov 9 graded on team points only | skip it; approximate its per-game chances | It has no update cache, so its per-game chances can't be rebuilt exactly; an approximation would be graded as if it were the forecast |
+| 14 | Grading: the "too few games" note uses interval overlap | the paired difference | Ryan's wording; the paired difference is shown beside it as the sharper test |
+| 15 | Report card folder named by results date, never overwritten | overwrite a single file | Same rule as the forecast log: a published grade never changes |
+| 16 | README: corrected "Local only" and "It runs on my computer for now" | leave them | They were out of date (the live site has the simulator and Franchise page) and contradicted CLAUDE.md |
+
+## 9. Installs (hockey env only; requirements.txt unchanged)
+
+Before and after every install the run saved `pip list` and checked that numpy 2.5.3, pandas 3.0.6, scipy 1.18.1,
+matplotlib 3.11.2 and streamlit 1.64.0 did not change (they didn't), and the bit-for-bit test passed after each.
+
+- **pip** (with a constraints file pinning the core packages): pytest 9.2.0, nbconvert 7.17.2, nbclient 0.11.0,
+  nbformat 5.11.1, PyYAML 6.0.4, plus their small helpers (pluggy, iniconfig, bleach, mistune, tinycss2, ...).
+- **conda-forge:** pymc 6.4.0, arviz 1.3.0 (with arviz-base/plots/stats), pytensor 3.3.8, xarray 2026.12.0,
+  numba 0.67.0, llvmlite 0.49.0, graphviz and compilers. One repair: conda first mixed pytensor 3.3.2 (from the
+  defaults channel) with pytensor-base 3.3.8, and `import pymc` failed. A full conda fix would have changed numpy
+  and BLAS, so instead only pytensor-base was reinstalled from conda-forge with `--no-deps`. Side effect:
+  certifi, openssl and ca-certificates were updated.
+- **pip (step 5):** playwright 1.65.3 and greenlet 3.5.6, plus Playwright's Chromium in
+  `~/Library/Caches/ms-playwright`.
+
+Leftovers outside the repo that can be removed whenever you like (nothing uses them):
+`/tmp/run1-venv`, `/tmp/run1-copy`, `/tmp/keepawake_probe/`, and the scratch scripts in
+`/private/tmp/claude-501/s/153773530682/scratchpad/` (the notebook builders `make_nb33.py` and `make_nb36.py` are
+there too; the notebooks themselves are the real record).
+
+## 10. What isn't finished
+
+- **The weekly grading is manual.** Notebook 36 has to be run after notebook 29 each week (notebook 29 was not
+  changed, by design). Adding it to notebook 29 would be a small change for Ryan to decide.
+- **The Bayesian model's better ranges are not used anywhere.** Trying them in place of notebook 17's ranges would
+  be a separate project.
+- **names.csv needs a refresh when new players appear** (command in section 3). A missing row only means
+  MoneyPuck's spelling shows.
+- **The keep-awake workflow and CI only start after a push.** Nothing was pushed.
+- **The stash** `stash@{0}` (section 0) is still there, untouched.
+
+## 11. Ryan's next steps
+
+1. **Review what the run did.**
+
+       cd ~/Documents/hockey-war
+       git log --oneline main..auto-run-1
+       git diff --stat main..auto-run-1
+
+   Then open the diff in VS Code (Source Control, or `git diff main..auto-run-1 -- <file>`).
+2. **Run the tests.**
+
+       /opt/anaconda3/envs/hockey/bin/python -m pytest                                  # everything
+       /opt/anaconda3/envs/hockey/bin/python -m pytest -m "not private and not local"   # what GitHub runs
+
+3. **Look at the app.**
+
+       pkill -f "streamlit run"
+       /opt/anaconda3/envs/hockey/bin/python -m streamlit run app.py
+
+   Forecast page: open "How accurate has this been?" under the tabs. Almanac: search "Stützle".
+4. **Merge and push when you're happy.**
+
+       git switch main
+       git merge auto-run-1
+       git push
+
+   After the push, check the Actions tab on GitHub: "tests" should go green, and you can start "keep awake" once
+   by hand (Run workflow) to see it work.
+5. **Every week:** notebook 29 as before, then notebook 36, then commit `app_data/forecast/`, `app_data/simulator/`
+   and `app_data/grading/`. When new players show up, refresh names.csv (section 3).
+6. **The stash:** decide whether to keep or drop the notebook metadata changes (section 0).
+
+## 12. Learn it later
+
+A suggested order, from the simplest idea to the most technical, with three questions per file that an
+interviewer could ask. Try answering out loud before looking at the code.
+
+1. **`pytest.ini`, `tests/conftest.py`**
+   - Why split tests into public, private and local tiers instead of one suite?
+   - What does `need()` do, and why skip instead of fail when a private file is missing?
+   - Why does conftest set `HOCKEY_STANDINGS_URL` before any page is imported?
+2. **`.github/workflows/tests.yml`**
+   - What does CI give you that running tests by hand doesn't?
+   - Why pin the Python minor version but not the patch?
+   - Why does CI run only the public tier?
+3. **`tests/test_public_allowlists.py`, `tests/test_notebook29_guard.py`**
+   - What is an allowlist, and why is it safer than a blocklist for keeping MoneyPuck data private?
+   - Why test that a check *refuses* bad input, not only that good input passes?
+   - The guard test reads notebook 29 without running it. How, and what bug does it prevent?
+4. **`tests/make_fixtures.py`, `tests/test_private_bitforbit.py`**
+   - What is a regression test, and why must the fixture be saved before any change?
+   - Why compare with exact equality instead of "close enough"?
+   - What would you do if this test failed after an intentional model change?
+5. **`tests/test_game_probabilities.py`, `tests/test_boxscore.py`**
+   - How can you test a random simulation? (Hint: standard errors.)
+   - Why 4 standard errors and not 2?
+   - What is a property test (e.g. "nobody assists his own goal")?
+6. **`src/public_names.py`**
+   - Why fix names at display time instead of rewriting cards.csv?
+   - How does the rule tell "Sttzle" (broken) from "Mitch" vs. "Mitchell" (a real difference)?
+   - Why use `str.isalpha` in the allowlist instead of a list of allowed letters?
+7. **`scripts/keep_awake.py`, `.github/workflows/keep_awake.yml`**
+   - Why does a free hosting service put apps to sleep, and what does the script do about it?
+   - Why use a real browser (Playwright) instead of a simple web request?
+   - What is a cron expression? Read "23 */4 * * *" out loud.
+8. **`src/grading.py`, `src/public_grading.py`, notebook 36**
+   - What is a proper scoring rule, and why is log loss one?
+   - Why compare against baselines like "home ice only"? What would it mean to lose to one?
+   - Why rebuild each entry and check its points exactly before grading it?
+9. **`src/bayes_talent.py`, notebook 33**
+   - What does "hierarchical" mean here, and how does partial pooling differ from notebook 15's fixed shrinkage?
+   - Why did a free season effect break the aging curve, and how did fixing the league level solve it?
+   - The Bayesian model lost to notebook 18. Why is that still worth showing in a portfolio?

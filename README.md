@@ -5,9 +5,11 @@
 Two projects built on public NHL data:
 
 - **Almanac:** how much did each skater help his team win this season? A hockey version of baseball's WAR (Wins Above Replacement), shown on Baseball Savant-style player cards for 2021-22 to 2025-26. **Live at [hockey-almanac.streamlit.app](https://hockey-almanac.streamlit.app/).**
-- **Forecast:** projections and EA NHL-style ratings for every player, and a 2026-27 season simulator. It plays the real schedule 10,000 times, lets you make trades or sit players out, and learns from real games every week. It runs on my computer for now, because its inputs are private.
+- **Forecast:** projections and EA NHL-style ratings for every player, and a 2026-27 season simulator. It plays the real schedule thousands of times, lets you make trades or sit players out, and learns from real games every week. The weekly forecast, the simulator and the Franchise page are on the live site; the full rating tables stay on my computer, because their inputs are private.
 
-**Status:** WAR model v0.4. Forecast Phase 2 is done, and the simulator updates weekly from real games.
+**Status:** WAR model v0.4. Forecast Phase 2 is done, the simulator updates weekly from real games, and every weekly forecast is graded against real results.
+
+**What this project shows:** Bayesian modeling (a PyMC hierarchical model, a particle filter), walk-forward backtesting with bootstrap intervals, Monte Carlo simulation, ensembles, grading a live forecast against real results with proper scoring rules, automated tests with CI (pytest, GitHub Actions), and reproducible pipelines (frozen settings, hashed inputs, never-overwritten logs), all behind a public Streamlit app.
 
 ## Player cards
 
@@ -95,6 +97,20 @@ Drafted players who haven't made the NHL yet get projections too: **1,167 prospe
 ### OVR ratings (notebook 20)
 
 Every player and prospect gets an EA NHL-style overall rating on a **fixed 40-99 scale**. Projected WAR is first converted to a full-time role at his position, so a 90 forward and a 90 defenseman are worth the same to a team. Replacement level is 70, the median NHL regular is about 80, and **Connor McDavid is 98**. The scale is frozen, so in a multi-year simulation ratings can rise and fall league-wide instead of being reshuffled every season.
+
+### A Bayesian version of true talent (notebook 33, research)
+
+Notebooks 15 and 18 pull each player toward an expected level with a strength tuned by backtest. Notebook 33 tries the textbook alternative: a **Bayesian hierarchical model** in PyMC, where how much to pull is learned from the data. Each skater's talent is drawn from a forward or defense distribution whose center uses the same player information as notebook 18 (pre-NHL scoring, draft pick, experience), with a shared aging curve and noise that shrinks with minutes. It was fit 28 times with the NUTS sampler, walk-forward, and scored on the same 3,818 test player-seasons:
+
+| Model | Test error (GAR/60) | vs. notebook 18 (95% interval) | 80% ranges caught |
+|---|---|---|---|
+| Notebook 15 | 0.2732 | +0.0067 (+0.0049 to +0.0084) | |
+| **Notebook 18 (live)** | **0.2665** | | 77.0% |
+| Bayesian hierarchical regression | 0.2697 | +0.0032 (+0.0016 to +0.0047) | 78.4% |
+| Bayesian, plain forward/defense pooling | 0.2727 | +0.0062 (+0.0041 to +0.0083) | 78.5% |
+| 50/50 average of Bayes and notebook 18 | 0.2671 | +0.0006 (-0.0002 to +0.0014) | |
+
+**Not adopted.** The Bayesian model beats notebook 15 but loses to notebook 18, and a blend weight fit on training seasons puts 0% on it. Its one edge is honest ranges: 78.4% of real seasons fell inside its 80% ranges (78.2% for defensemen, vs. 75.1% for notebook 18 with notebook 17's ranges). The plain pooling version is no better than notebook 15, so nearly all of notebook 18's gain comes from the player information, not from the method. Losing to the simpler model is a real result, and it's reported as one.
 
 ### What it doesn't do well yet
 
@@ -190,7 +206,21 @@ Rest-of-season error after 10, 20 and 40 games. "Pace" means the rate so far, ca
 
 The rule to adopt it: it had to beat both preseason and pace at every cutoff. It did, and the training seasons (2013-14 to 2017-18) agree. The gain is small early, because 10 games of evidence moves a forecast very little.
 
+### Grading the live forecast (notebook 36)
+
+Every weekly entry gave a win chance for every game still to come. Notebook 36 replays each entry exactly (checked against its published points) and scores those chances on the games since, next to three simpler guesses on the same games. Log loss per game (lower is better; 50/50 on every game scores 0.693), with games through Dec 7, 2026:
+
+| Entry | Games since | **Weekly forecast** | Preseason ratings, same rosters | Pace (points % so far) | Home ice only |
+|---|---|---|---|---|---|
+| Nov 10 | 193 | **0.689** (0.652 to 0.726) | 0.688 | 0.722 | 0.706 |
+| Nov 15 | 155 | **0.682** (0.641 to 0.726) | 0.678 | 0.724 | 0.700 |
+| Nov 30 | 50 | **0.592** (0.526 to 0.667) | 0.628 | 0.613 | 0.703 |
+
+The forecast clearly beats home ice only (Nov 30) and pace (Nov 15), with paired bootstrap intervals that leave out 0. Against its own preseason version there's no clear difference yet: with 3 to 14 games per team the intervals are wide. The Latest forecast page shows this report card ("How accurate has this been?"), and it's rerun every week.
+
 ### Tested and not adopted
+
+- **A Bayesian hierarchical model of talent** (notebook 33): test error 0.2697 vs. 0.2665 for notebook 18, and an ensemble weight of 0 on training seasons. See Forecast, Phase 1.
 
 - **The goalie update** (from goals saved above expected so far): goalie predictions barely changed (after 10 games, error 0.0561 with it vs. 0.0559 without). It also made team predictions worse at every cutoff: 12.2 vs. 11.8 points after 10 games, and 7.2 vs. 7.0 after 40 (2021-22 to 2025-26). It's off.
 - **Skater WAR so far as evidence:** past seasons here only have season totals, so WAR after 10, 20 or 40 games can't be rebuilt to test it. It's logged as a second version, never the default.
@@ -200,7 +230,7 @@ The rule to adopt it: it had to beat both preseason and pace at every cutoff. It
 
 The statistical methods used in this project, where each one is, and what it was tested against. "Test seasons" means the model was fit on earlier seasons and scored on later ones it never saw.
 
-In short: Bayesian updating (particle filter), empirical Bayes shrinkage, logistic regression, Poisson models, Monte Carlo simulation, and out-of-sample backtesting throughout.
+In short: Bayesian hierarchical models (PyMC, NUTS), Bayesian updating (particle filter), empirical Bayes shrinkage, logistic regression, Poisson models, gradient boosting, ensembles (stacking), Monte Carlo simulation, proper scoring rules with bootstrap intervals, and out-of-sample backtesting throughout, with an automated test suite.
 
 | Method | Where | Tested against |
 |---|---|---|
@@ -227,11 +257,16 @@ In short: Bayesian updating (particle filter), empirical Bayes shrinkage, logist
 | Common random numbers for paired what-if comparisons, reported with ± 2 standard errors of the paired difference | [26](notebooks/26_season_runner.ipynb), [30](notebooks/30_franchise_mode.ipynb) | Example: Detroit's line 1/4 swap costs 2.35 ± 0.20 points |
 | Exact game probabilities from the Skellam distribution (the difference of two Poisson counts) | [32](notebooks/32_box_scores.ipynb) | Within 2 standard errors of 400,000 simulated games; summed over the season, within 1.6 standard errors of 10,000-season results for all 32 teams |
 | Distribution check of simulated vs. real year-to-year rating changes | [31](notebooks/31_ovr_progression.ipynb) | Spread (SD) 2.90 vs. 2.95; the simulated average runs about 0.4 OVR high, reported and not tuned |
+| Bayesian hierarchical regression (PyMC, NUTS, non-centered): talent ~ Normal(group mean + player information x beta, sigma), quadratic aging with Mundlak terms, minutes-dependent noise | [33](notebooks/33_bayesian_talent.ipynb) | Walk-forward, same 3,818 test player-seasons as notebook 18: 0.2697 vs. 0.2665 (worse, interval +0.0016 to +0.0047) and 0.2732 for notebook 15. R-hat, ESS and divergences reported for all 28 fits |
+| Posterior predictive checks, prior sensitivity (priors 1/3 and 3 times as wide), NUTS vs. variational inference (ADVI) | [33](notebooks/33_bayesian_talent.ipynb) | 80% ranges caught 78.4% of test seasons; test error moved by at most 0.0001 across priors; ADVI's 2025-26 error 0.318 vs. 0.256 for NUTS |
+| Ensembles: simple averaging and stacking (blend weight fit on training seasons, scored once on test) | [33](notebooks/33_bayesian_talent.ipynb) | Stacking weight 0.00 on the Bayesian model; the 50/50 average is within noise of notebook 18 (+0.0006, interval -0.0002 to +0.0014) |
+| Gradient boosting (LightGBM) vs. logistic regression for expected goals, from NHL play-by-play | [34](notebooks/34_expected_goals.ipynb) | Train 2021-23, choose on 2024-25, test once on 2025-26, bootstrap by game: boosting beats logistic beyond noise; MoneyPuck's model is still ahead |
+| Proper scoring rules (log loss, Brier) and paired bootstrap intervals for a live forecast, against preseason, pace and home-ice baselines | [36](notebooks/36_forecast_grading.ipynb) | Each entry is rebuilt exactly before grading. Through Dec 7: beats home ice only and pace where it can be told; not yet distinguishable from preseason ratings |
+| Software testing: unit, property and reproduction tests (pytest), public and private tiers, CI on every push (GitHub Actions) | [`tests/`](tests/) | The simulator's output is checked bit for bit against a saved run; every public file is checked against its allowlist |
 
 **Planned (not done yet)**
-- A Bayesian hierarchical model (PyMC) for true talent, so how much each player is pulled toward his position's average is estimated from the data instead of tuned by backtest.
-- A gradient boosting expected-goals model, in place of MoneyPuck's expected goals.
 - Aging curves from a generalized additive model (GAM), in place of the quadratic fit.
+- Using the Bayesian model's ranges (better calibrated than notebook 17's in notebook 33) for projection ranges.
 
 ## The Detroit experiment
 
@@ -277,6 +312,19 @@ At 17 points in 19 games, Detroit is doing worse than its players' projections e
 3. **Replacement level:** players outside each team's top 13 forwards and 7 defensemen by ice time.
 4. **Goals to wins:** about 6 goals of goal differential equals 1 win.
 
+## Testing
+
+The [`tests/`](tests/) folder has three tiers:
+
+- **Public** (runs on GitHub on every push, with only the files the repo tracks, like the live site): every public file passes its allowlist (nothing from MoneyPuck or `data/` can slip out), win probabilities add up and match simulation, standings and playoff tiebreaks, the Franchise page's lineup checks, box scores that add up to every game, name spellings, the forecast report card, and every app page loading without an error.
+- **Private** (needs `data/`, runs on my computer): the simulator reproduces a saved run bit for bit, every weekly update cache rebuilds its forecast exactly, and the published report card equals a fresh grading.
+- **Local:** a copy of the repo with no `data/` folder, built from git, passes the public tier.
+
+```bash
+python -m pytest                                    # everything
+python -m pytest -m "not private and not local"     # what GitHub runs
+```
+
 ## Notebooks
 
 | # | Notebook | What it does |
@@ -313,6 +361,10 @@ At 17 points in 19 games, Detroit is doing worse than its players' projections e
 | 30 | [`franchise_mode`](notebooks/30_franchise_mode.ipynb) | Lineup overrides, game ranges, one-season story and projection |
 | 31 | [`ovr_progression`](notebooks/31_ovr_progression.ipynb) | Season-end OVR changes, calibrated against real history |
 | 32 | [`box_scores`](notebooks/32_box_scores.ipynb) | Per-game box scores, exact pre-game win probabilities, calendar data |
+| 33 | [`bayesian_talent`](notebooks/33_bayesian_talent.ipynb) | Research: a PyMC hierarchical model of talent vs. notebooks 15 and 18, diagnostics, ensembles |
+| 34 | [`expected_goals`](notebooks/34_expected_goals.ipynb) | Research: expected goals from NHL play-by-play, logistic vs. boosting, benchmarked against MoneyPuck |
+| 35 | [`almanac_2026-27`](notebooks/35_almanac_2026-27.ipynb) | Weekly in-progress 2026-27 cards for the Almanac |
+| 36 | [`forecast_grading`](notebooks/36_forecast_grading.ipynb) | Grading every weekly forecast against real results, with baselines and bootstrap intervals |
 
 The model and simulator code live in [`src/`](src/) so every notebook uses the same functions.
 
@@ -347,8 +399,8 @@ Problems found and decisions made along the way:
 - **Elite scorers project low.** Projections pull everyone toward average, so the best players start too low. McDavid was projected at 4.18 points per 60; after 19 games the update had him at 5.39.
 - **Full health.** Lineups are fixed at the start date, with no injuries or call-ups during a simulated season, so a dressed player plays every game and his totals run a little high.
 - **Goalies don't learn in-season.** The goalie update was tested and rejected (see Accuracy).
-- **Local only.** The simulator needs private data, so the live site shows the Almanac.
-- **Not graded yet.** The weekly forecasts will be scored against real results once there are enough of them.
+- **Some views are local only.** The Forecast page's Players and Teams tabs and the Franchise page's Progression tab need private inputs; the live site has the weekly forecast, the simulator and the rest of the Franchise page.
+- **Few games graded so far.** The weekly forecasts are graded every week (notebook 36), but with a few weeks of games most differences between methods are still within the noise.
 
 ## Roadmap
 
@@ -374,9 +426,9 @@ Problems found and decisions made along the way:
 - [x] True talent (regression to the mean) and aging curves
 - [x] Phase 1: NHLe, development ranges, player-specific prior, prospects and OVR ratings
 - [x] Phase 2: season simulator, stat lines, in-season learning, weekly forecast log
-- [ ] Level 2: grade the logged forecasts against real results, once there are 4 to 6 weekly entries
+- [x] Level 2: grade the logged forecasts against real results (notebook 36, weekly)
 - [ ] Matchup simulator: one game, two lineups
-- [ ] A public simulator on the live site
+- [x] A public simulator on the live site
 - [ ] Make your own trades in the app
 - [ ] Multi-season franchise mode (the frozen OVR scale was built for this)
 
@@ -391,7 +443,7 @@ Problems found and decisions made along the way:
 
 ## Tools
 
-Python (pandas, NumPy, SciPy, matplotlib), Streamlit, Jupyter, VS Code, Git. Built with Claude as a coding partner.
+Python (pandas, NumPy, SciPy, matplotlib), PyMC and ArviZ (notebook 33), LightGBM (notebook 34), Streamlit, Jupyter, pytest, GitHub Actions, Playwright (keeps the live site awake), VS Code, Git. Built with Claude as a coding partner.
 
 ## Repo structure
 
@@ -399,12 +451,15 @@ Python (pandas, NumPy, SciPy, matplotlib), Streamlit, Jupyter, VS Code, Git. Bui
 hockey-war/
 ├── app.py            Streamlit app: Almanac and Forecast pages
 ├── app_pages/        the pages: Almanac, Forecast (with its Simulator tab) and Franchise
-├── app_data/         slim public card table the live app reads
+├── app_data/         public files the live app reads (cards, weekly forecasts, simulator, report card, names)
 ├── archive/          original class version (v1)
 ├── data/             MoneyPuck and NHL data, projections, the forecast log (private, not tracked)
 ├── images/           charts and player cards generated by the notebooks
-├── notebooks/        one notebook per step (01-29)
+├── notebooks/        one notebook per step (01-36)
+├── scripts/          keep_awake.py (visits the live site so it doesn't sleep)
 ├── src/              shared code (below)
+├── tests/            pytest suite (public, private and local tiers)
+├── .github/          CI (tests on every push) and the keep-awake schedule
 ├── requirements.txt  what the live app needs
 └── README.md
 ```
@@ -412,7 +467,9 @@ hockey-war/
 `src/`:
 - **WAR and cards:** `war_model.py`, `goalie_war.py`, `win_prob.py`, `player_card.py`, `compare.py`, `edge_data.py` (NHL downloads)
 - **Projections:** `forecast.py`, `nhle.py`, `development.py`, `ratings.py`
-- **Simulator:** `lineups.py`, `simulate.py`, `season.py`, `scoring.py`, `inseason.py`, `refresh.py`
+- **Simulator:** `lineups.py`, `simulate.py`, `season.py`, `scoring.py`, `inseason.py`, `refresh.py`, `franchise.py`, `boxscore.py`, `progression.py`
+- **Grading and research:** `grading.py` (notebook 36), `bayes_talent.py` (notebook 33), `xg.py` (notebook 34)
+- **Public files and their allowlists:** `public_forecast.py`, `public_simulator.py`, `public_headshots.py`, `public_names.py`, `public_grading.py`
 
 ## Author
 
