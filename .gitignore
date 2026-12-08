@@ -44,3 +44,6 @@ data/pbp_raw/
 data/xg/
 # Almanac 2026-27 full card tables (notebook 35; private, includes MoneyPuck columns)
 data/almanac_2026-27/
+# Test fixtures and forecast grading (Autonomous Run 1; private)
+data/test_fixtures/
+data/grading/

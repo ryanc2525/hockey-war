@@ -1,5 +1,7 @@
 # Hockey WAR: an NHL Almanac and Forecast
 
+[![tests](https://github.com/ryanc2525/hockey-war/actions/workflows/tests.yml/badge.svg)](https://github.com/ryanc2525/hockey-war/actions/workflows/tests.yml)
+
 Two projects built on public NHL data:
 
 - **Almanac:** how much did each skater help his team win this season? A hockey version of baseball's WAR (Wins Above Replacement), shown on Baseball Savant-style player cards for 2021-22 to 2025-26. **Live at [hockey-almanac.streamlit.app](https://hockey-almanac.streamlit.app/).**

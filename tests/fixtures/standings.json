@@ -1,0 +1,357 @@
+{
+ "note": "Made-up standings for tests (not real NHL data).",
+ "standings": [
+  {
+   "teamAbbrev": {
+    "default": "ANA"
+   },
+   "wins": 10,
+   "losses": 9,
+   "otLosses": 0,
+   "points": 20,
+   "gamesPlayed": 19,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "BOS"
+   },
+   "wins": 11,
+   "losses": 10,
+   "otLosses": 1,
+   "points": 23,
+   "gamesPlayed": 22,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "BUF"
+   },
+   "wins": 12,
+   "losses": 11,
+   "otLosses": 2,
+   "points": 26,
+   "gamesPlayed": 25,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "CAR"
+   },
+   "wins": 13,
+   "losses": 12,
+   "otLosses": 3,
+   "points": 29,
+   "gamesPlayed": 28,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "CBJ"
+   },
+   "wins": 14,
+   "losses": 13,
+   "otLosses": 0,
+   "points": 28,
+   "gamesPlayed": 27,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "CGY"
+   },
+   "wins": 15,
+   "losses": 9,
+   "otLosses": 1,
+   "points": 31,
+   "gamesPlayed": 25,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "CHI"
+   },
+   "wins": 16,
+   "losses": 10,
+   "otLosses": 2,
+   "points": 34,
+   "gamesPlayed": 28,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "COL"
+   },
+   "wins": 10,
+   "losses": 11,
+   "otLosses": 3,
+   "points": 23,
+   "gamesPlayed": 24,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "DAL"
+   },
+   "wins": 11,
+   "losses": 12,
+   "otLosses": 0,
+   "points": 22,
+   "gamesPlayed": 23,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "DET"
+   },
+   "wins": 12,
+   "losses": 13,
+   "otLosses": 1,
+   "points": 25,
+   "gamesPlayed": 26,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "EDM"
+   },
+   "wins": 13,
+   "losses": 9,
+   "otLosses": 2,
+   "points": 28,
+   "gamesPlayed": 24,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "FLA"
+   },
+   "wins": 14,
+   "losses": 10,
+   "otLosses": 3,
+   "points": 31,
+   "gamesPlayed": 27,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "LAK"
+   },
+   "wins": 15,
+   "losses": 11,
+   "otLosses": 0,
+   "points": 30,
+   "gamesPlayed": 26,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "MIN"
+   },
+   "wins": 16,
+   "losses": 12,
+   "otLosses": 1,
+   "points": 33,
+   "gamesPlayed": 29,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "MTL"
+   },
+   "wins": 10,
+   "losses": 13,
+   "otLosses": 2,
+   "points": 22,
+   "gamesPlayed": 25,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "NJD"
+   },
+   "wins": 11,
+   "losses": 9,
+   "otLosses": 3,
+   "points": 25,
+   "gamesPlayed": 23,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "NSH"
+   },
+   "wins": 12,
+   "losses": 10,
+   "otLosses": 0,
+   "points": 24,
+   "gamesPlayed": 22,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "NYI"
+   },
+   "wins": 13,
+   "losses": 11,
+   "otLosses": 1,
+   "points": 27,
+   "gamesPlayed": 25,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "NYR"
+   },
+   "wins": 14,
+   "losses": 12,
+   "otLosses": 2,
+   "points": 30,
+   "gamesPlayed": 28,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "OTT"
+   },
+   "wins": 15,
+   "losses": 13,
+   "otLosses": 3,
+   "points": 33,
+   "gamesPlayed": 31,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "PHI"
+   },
+   "wins": 16,
+   "losses": 9,
+   "otLosses": 0,
+   "points": 32,
+   "gamesPlayed": 25,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "PIT"
+   },
+   "wins": 10,
+   "losses": 10,
+   "otLosses": 1,
+   "points": 21,
+   "gamesPlayed": 21,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "SEA"
+   },
+   "wins": 11,
+   "losses": 11,
+   "otLosses": 2,
+   "points": 24,
+   "gamesPlayed": 24,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "SJS"
+   },
+   "wins": 12,
+   "losses": 12,
+   "otLosses": 3,
+   "points": 27,
+   "gamesPlayed": 27,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "STL"
+   },
+   "wins": 13,
+   "losses": 13,
+   "otLosses": 0,
+   "points": 26,
+   "gamesPlayed": 26,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "TBL"
+   },
+   "wins": 14,
+   "losses": 9,
+   "otLosses": 1,
+   "points": 29,
+   "gamesPlayed": 24,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "TOR"
+   },
+   "wins": 15,
+   "losses": 10,
+   "otLosses": 2,
+   "points": 32,
+   "gamesPlayed": 27,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "UTA"
+   },
+   "wins": 16,
+   "losses": 11,
+   "otLosses": 3,
+   "points": 35,
+   "gamesPlayed": 30,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "VAN"
+   },
+   "wins": 10,
+   "losses": 12,
+   "otLosses": 0,
+   "points": 20,
+   "gamesPlayed": 22,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "VGK"
+   },
+   "wins": 11,
+   "losses": 13,
+   "otLosses": 1,
+   "points": 23,
+   "gamesPlayed": 25,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "WPG"
+   },
+   "wins": 12,
+   "losses": 9,
+   "otLosses": 2,
+   "points": 26,
+   "gamesPlayed": 23,
+   "teamLogo": ""
+  },
+  {
+   "teamAbbrev": {
+    "default": "WSH"
+   },
+   "wins": 13,
+   "losses": 10,
+   "otLosses": 3,
+   "points": 29,
+   "gamesPlayed": 26,
+   "teamLogo": ""
+  }
+ ]
+}

@@ -1,0 +1,89 @@
+# Autonomous Run 1: what was done, and why
+
+This file is the plain-English record of Autonomous Run 1, written for Ryan to read after the run. Everything
+here happened on the branch `auto-run-1`. Nothing was pushed, and `main` was not touched.
+
+Contents:
+0. Before the run: the stashed notebooks
+1. Step 1: tests and CI
+2. Step 2: the Bayesian talent model (notebook 33)
+3. Step 3: the name-spelling fix
+4. Step 4: forecast grading (notebook 36)
+5. Step 5: keeping the live site awake
+6. Step 6: docs
+7. Step 7: independent review
+8. Decisions made without Ryan
+9. Installs
+10. What isn't finished
+11. Ryan's next steps
+12. Learn it later
+
+## 0. Before the run: the stashed notebooks
+
+The run had to start from a clean `main`. Three notebooks had small changes that Jupyter made on its own when
+they were opened, and nothing in their code or outputs had changed:
+
+- `notebooks/05_multi_season.ipynb`: the kernel's display name changed from "Python 3" to "hockey", and a
+  `language_info` block was added.
+- `notebooks/16_nhle.ipynb` and `notebooks/28_inseason_update.ipynb`: each cell got an `"id"` field.
+
+On Ryan's instruction, another session stashed them (put them aside without losing them):
+
+    git stash push -m "pre-run-1 notebook noise (05, 16, 28)" -- notebooks/05_multi_season.ipynb notebooks/16_nhle.ipynb notebooks/28_inseason_update.ipynb
+
+That is `stash@{0}`, "On main: pre-run-1 notebook noise (05, 16, 28)". The run never applied, popped or
+dropped it. To deal with it later:
+
+- See it: `git stash list`
+- Get the changes back (on `main`): `git stash apply stash@{0}`
+- Or throw them away if you don't want them: `git stash drop stash@{0}`
+
+## 1. Step 1: tests and CI
+
+**What was built, and why.** Until now, the project checked itself inside notebooks: an `assert` here, a
+"matches to 1e-9" there. That works, but nothing reran those checks automatically. Automated tests are a set of
+small programs that rerun the important checks in seconds, every time, so a change that breaks something is
+caught at once. CI ("continuous integration") means GitHub runs the tests by itself on every push.
+
+The tests come in three tiers, because some of them need private files:
+
+- **Public tests** use only files git tracks. They are what GitHub runs, and they match the live site's
+  situation (no `data/` folder).
+- **Private tests** (marked `@pytest.mark.private`) need `data/`. When a file is missing they skip with a short
+  note instead of failing, so they are harmless on GitHub.
+- **Local tests** (marked `@pytest.mark.local`) need this git checkout. There is one: it copies the tracked
+  files to a temporary folder and runs the public tests there.
+
+**Files**
+
+| File | What it tests |
+|---|---|
+| `pytest.ini` | settings: where the tests are, the two markers |
+| `tests/conftest.py` | shared setup: puts `src/` on the import path, points the live standings at a fake file, `need()` for private files |
+| `tests/fixtures/standings.json` | made-up NHL standings, so no test calls the NHL |
+| `tests/test_public_allowlists.py` | every public file passes its allowlist (forecast snapshots, simulator bundle, headshots, cards), and each check refuses bad input |
+| `tests/test_game_probabilities.py` | the exact game chances add up to 1 and match 400,000 simulated games |
+| `tests/test_standings.py` | points (win 2, OT loss 1), the playoff format (3 per division + 2 wild cards), the tiebreaks |
+| `tests/test_franchise_checks.py` | all 7 blocking lineup errors and all 3 warnings on the Franchise page |
+| `tests/test_boxscore.py` | box scores: totals exact, nobody assists his own goal, two different assisters |
+| `tests/test_notebook29_guard.py` | notebook 29 still calls all three public exports (the Dec 8 lost-cell problem) |
+| `tests/test_app_pages.py` | every page loads without an error (Streamlit's AppTest) |
+| `tests/scenarios.py`, `tests/make_fixtures.py` | three small fixed-seed simulator runs, saved once before any change |
+| `tests/test_private_bitforbit.py` | private: those runs still give exactly the same numbers; the bundle files are unchanged |
+| `tests/test_private_update_cache.py` | private: every update cache still reproduces its forecast log entry |
+| `tests/test_public_copy.py` | local: the public tests pass on a copy of the tracked files with no `data/` |
+| `.github/workflows/tests.yml` | GitHub runs the public tests on every push and pull request |
+
+The bit-for-bit fixture (`data/test_fixtures/run_scenario_small.npz`, private and gitignored) was saved first,
+before anything was installed or changed, from the committed code. That's what makes it proof: any later change
+that moves a simulator number by even the last decimal fails `test_private_bitforbit.py`.
+
+**How to check it**
+
+    /opt/anaconda3/envs/hockey/bin/python -m pytest                                    # everything
+    /opt/anaconda3/envs/hockey/bin/python -m pytest -m "not private and not local"     # what GitHub runs
+    /opt/anaconda3/envs/hockey/bin/python -m pytest -m private                         # only the private ones
+
+**Results**
+
+- Public and private tests: 69 passed in about 100 seconds (the four update-cache rebuilds take most of it).

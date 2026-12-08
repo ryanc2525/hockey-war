@@ -1,0 +1,24 @@
+# Runs the public tests on GitHub for every push and pull request.
+# GitHub has no data/ folder (it's private), so this is exactly the live site's situation: private tests are
+# skipped by the marker filter, and the app pages are loaded with only the tracked files.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  public-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"     # the hockey env's minor version (3.12.15 locally)
+          cache: pip
+      - name: Install what the live app needs, plus pytest
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+      - name: Run the public tests
+        run: python -m pytest -m "not private and not local" -v
