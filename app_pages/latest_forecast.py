@@ -12,7 +12,11 @@ Three views (app_pages/forecast.py calls show_latest()):
   - Team: a team's playoff odds and projected points across every entry, and its roster;
   - Players: a sortable leaderboard of projected season points (skaters; goalie projections aren't published).
 
-Only pandas, altair (it comes with Streamlit), public_forecast and public_headshots (pandas only) are imported, so
+A fourth section, "How accurate has this been?", reads the newest app_data/grading/<results date>/ folder (notebook 36,
+src/grading.py) through public_grading.read_latest, which checks it against its allowlist; hidden with a note if
+there is none.
+
+Only pandas, altair (it comes with Streamlit), public_forecast, public_headshots and public_grading (pandas only) are imported, so
 it runs on the live site, which has no data/ folder and no scipy. Two more public files are read: app_data/headshots.csv
 (photos) and the public simulator bundle's real results (app_data/simulator/updated/current/evidence/results.csv,
 for the Team view's points path), each checked against its allowlist on load. The one live call: the Standings'
@@ -35,6 +39,7 @@ import streamlit as st
 
 ROOT = Path(__file__).resolve().parent.parent            # the project folder (this file is in app_pages/)
 SNAP_ROOT = ROOT / "app_data" / "forecast"
+GRADING_ROOT = ROOT / "app_data" / "grading"            # notebook 36's report card (public_grading.py)
 HEADSHOTS_PATH = ROOT / "app_data" / "headshots.csv"   # NHL photo URL or the silhouette
 RESULTS_PATH = ROOT / "app_data" / "simulator" / "updated" / "current" / "evidence" / "results.csv"   # real scores
 RESULTS_KEY = "updated/current/evidence/results.csv"   # its name in public_simulator's allowlist
@@ -93,6 +98,13 @@ def _ph():
     _pf()                                                # puts src/ on the path
     import public_headshots
     return public_headshots
+
+
+def _pgr():
+    """src/public_grading.py: the report card's allowlist, check and reader (pandas only)."""
+    _pf()
+    import public_grading
+    return public_grading
 
 
 @st.cache_data(show_spinner=False)
@@ -326,6 +338,118 @@ def _arrow(x, digits, unit=""):
 
 
 # ---------------------------------------------------------------------------
+# How accurate has this been? (notebook 36's report card)
+# ---------------------------------------------------------------------------
+ACC_HELP = {
+    "log_loss": "How surprised the method was by the real results, on average: a confident miss costs a lot, a "
+                "cautious one a little. Lower is better. Calling every game 50/50 scores 0.693.",
+    "brier": "The average squared gap between the home team's win chance and what happened (1 if the home team won, "
+             "in overtime or a shootout too, 0 if not). Lower is better. Calling every game 50/50 scores 0.250.",
+    "hit_rate": "How often the team the method gave the better chance actually won. Higher is better.",
+    "team_points_rmse": "For each team: its real standings points in the games since the entry, minus the points the "
+                        "method expected from those same games. This is the typical size of that miss over the 32 "
+                        "teams, in standings points. Lower is better.",
+}
+METHOD_HELP = {
+    "forecast": "This site's weekly forecast: each player's rating updated with his real goals and assists so far, "
+                "and each team's strength updated with its results so far.",
+    "preseason": "The same simulation with the players' preseason ratings and the preseason team strengths. The "
+                 "rosters (trades, players sitting out) and the real results so far are the entry's own.",
+    "pace": "Each team's points percentage so far, turned into a win chance for each game (the log5 formula), plus "
+            "home ice. It knows nothing about players.",
+    "home_ice": "Every team equal; only home ice counts. The simplest possible guess.",
+}
+
+
+def _grading_stamp():
+    return tuple(sorted((str(p), p.stat().st_mtime) for p in GRADING_ROOT.glob("*/*"))) if GRADING_ROOT.exists() else ()
+
+
+@st.cache_data(show_spinner=False)
+def load_grading(stamp):
+    """The newest report card that passes public_grading's check: (summary, meta), or None."""
+    return _pgr().read_latest(GRADING_ROOT)
+
+
+def _fmt(metric, x, sign=False):
+    if pd.isna(x):
+        return "-"
+    if metric == "hit_rate":
+        return f"{100 * x:+.1f} pts" if sign else f"{100 * x:.1f}%"
+    digits = 2 if metric == "team_points_rmse" else 3
+    return f"{x:+.{digits}f}" if sign else f"{x:.{digits}f}"
+
+
+def accuracy_table(rows, metric, labels):
+    """One metric for one entry: every method's score, its 95% interval, the games behind it, and the paired
+    difference to the weekly forecast."""
+    unit = "teams" if metric == "team_points_rmse" else "games"
+    out = pd.DataFrame({
+        "Method": [labels.get(m, m) for m in rows["method"]],
+        "Score": [_fmt(metric, v) for v in rows["value"]],
+        "95% interval": [f"{_fmt(metric, a)} to {_fmt(metric, b)}" for a, b in zip(rows["lo"], rows["hi"])],
+        "Games": rows["n_games"].astype(int).to_numpy(),
+        "Minus the forecast": ["-" if pd.isna(d) else f"{_fmt(metric, d, True)} ({_fmt(metric, a, True)} to {_fmt(metric, b, True)})"
+                               for d, a, b in zip(rows["diff"], rows["diff_lo"], rows["diff_hi"])],
+    })
+    cfg = {"Method": st.column_config.TextColumn("Method", help="What each method knows is listed below the table"),
+           "Score": st.column_config.TextColumn("Score", help=ACC_HELP[metric]),
+           "95% interval": st.column_config.TextColumn(
+               "95% interval", help=f"Bootstrap range: the score recomputed on 2,000 random resamples of the {unit}. "
+                                    "A wide range means there are still too few games to pin the score down."),
+           "Games": st.column_config.NumberColumn("Games", help="Real games played since the entry that this score uses"),
+           "Minus the forecast": st.column_config.TextColumn(
+               "Minus the forecast", help="This method's score minus the weekly forecast's, on the same resamples, with "
+                                          "its 95% range. If the range includes 0, the two can't be told apart yet.")}
+    return out, cfg
+
+
+def show_accuracy():
+    with st.expander("How accurate has this been?"):
+        got = load_grading(_grading_stamp())
+        if got is None:
+            st.caption("The forecast hasn't been graded yet. Grades are published once real games have been played "
+                       "after a weekly entry.")
+            return
+        S, M = got
+        labels, mlabels = M["labels"], M["metric_labels"]
+        graded = S[S["n_games"] > 0]
+        if graded.empty:
+            st.caption("No games have been played after any weekly entry yet.")
+            return
+        st.markdown(f"Each weekly entry gave a win chance for every game still to come. Here those chances are scored "
+                    f"against the real results through **{nice(M['results_through'])}**, next to three simpler ways "
+                    "of guessing on the same games. Early in the season there are few games behind each score, so "
+                    "the ranges are wide.")
+        n_by_entry = graded.groupby("entry")["n_games"].max()
+        entries = list(n_by_entry.index)
+        c1, c2 = st.columns([1, 2])
+        e = c1.selectbox("Weekly entry", entries, index=len(entries) - 1, key="lf_acc_entry",
+                         format_func=lambda d: f"{nice(d)} ({n_by_entry[d]} games since)")
+        rows_e = graded[graded["entry"] == e]
+        metrics = [k for k in mlabels if k in set(rows_e["metric"])]
+        k = c2.radio("Score", metrics, horizontal=True, key="lf_acc_metric", format_func=lambda k: mlabels[k],
+                     help="Hover a column name in the table for what each score means")
+        rows = rows_e[rows_e["metric"] == k].set_index("method").reindex([m for m in labels if m in set(rows_e["method"])]).reset_index()
+        table, cfg = accuracy_table(rows, k, labels)
+        st.dataframe(table, hide_index=True, width="stretch", column_config=cfg)
+        st.caption(ACC_HELP[k])
+        f = rows[rows["method"] == "forecast"].iloc[0]
+        others = rows[rows["method"] != "forecast"]
+        overlap = [labels[m] for m, lo, hi in zip(others["method"], others["lo"], others["hi"])
+                   if _pgr().intervals_overlap(f["lo"], f["hi"], lo, hi)]
+        if overlap:
+            st.info("**Too few games to tell yet.** The forecast's 95% interval overlaps those of: "
+                    + "; ".join(overlap) + ". With more games the intervals will narrow.")
+        if e == "2026-11-09":
+            st.caption("Nov 9 is a backfilled entry without the saved inputs needed to rebuild its game-by-game "
+                       "chances, so it is graded on team points only.")
+        st.markdown("\n".join(f"- **{labels[m]}**: {METHOD_HELP[m]}" for m in labels if m in set(rows["method"])))
+        st.caption(f"Graded by notebook 36 on {nice(M['created'])}. Overtime and shootout wins count as wins. "
+                   "Intervals: bootstrap over games (over teams for team points), 2,000 resamples.")
+
+
+# ---------------------------------------------------------------------------
 # The view
 # ---------------------------------------------------------------------------
 def show_latest():
@@ -352,6 +476,7 @@ def show_latest():
         show_team(entries, latest)
     with players_tab:
         show_players(E)
+    show_accuracy()
     with st.expander("What this is and isn't"):
         m = E["meta"]
         sit = ", ".join(s["name"] for s in m["sit_out"]) or "nobody"
@@ -366,7 +491,8 @@ def show_latest():
 - **Trades and sit-outs reflect real news as of the entry.** This entry: trades {', '.join(m['trades_applied'])};
   sitting out: {sit}.
 - **OVR is the preseason rating** and doesn't change week to week.
-- **Accuracy grading comes later,** once there are enough entries to grade.
+- **Accuracy is graded weekly** in "How accurate has this been?" above. With a few weeks of games, most
+  differences between methods are still inside the noise.
 - **The entries so far:** {', '.join(short(d) for d in dates)} (games through each date). Nov 9 and Nov 10 were
   published later, on Nov 16, from the private log; Nov 9 is a backfill. Every snapshot is on
   [GitHub]({GITHUB_URL}).
