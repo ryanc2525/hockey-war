@@ -1,11 +1,11 @@
 {
  "season": 2026,
  "season_label": "2026-27",
- "through": "2026-12-01",
- "team_games": 27,
+ "through": "2026-12-07",
+ "team_games": 30,
  "games_in_season": 84,
- "min_ev_toi": 65.9,
+ "min_ev_toi": 73.2,
  "min_ev_toi_full": 200,
  "clutch_note": "Added after the season: win probability needs every shot's expected goals.",
- "built": "2026-12-04T15:28:21"
+ "built": "2026-12-08T14:01:27"
 }
