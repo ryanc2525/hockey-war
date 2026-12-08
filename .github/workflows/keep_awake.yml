@@ -1,0 +1,38 @@
+# Keeps the live site (https://hockey-almanac.streamlit.app/) from going to sleep.
+#
+# Streamlit Community Cloud puts an app to sleep after 12 hours with no visitors
+# (https://docs.streamlit.io/deploy/streamlit-community-cloud/manage-your-app, "App hibernation").
+# This workflow runs scripts/keep_awake.py, which opens the site in a headless browser and, if the
+# sleep page is showing, clicks "Yes, get this app back up!".
+#
+# Why every 4 hours: well inside the 12-hour window. GitHub can start scheduled runs late (sometimes by
+# an hour or more under load) and occasionally skips one; with a 4-hour gap, even one skipped run still
+# leaves 8 hours between visits, under the 12-hour limit. Minute 23 avoids the busy top of the hour.
+#
+# Notes:
+# - Scheduled runs only start after this file is pushed to the repo's default branch (main).
+# - GitHub turns off scheduled workflows in a public repo after 60 days without repository activity
+#   (no commits). Re-enable it from the Actions tab, or any commit resets the clock.
+# - "Run workflow" on the Actions tab (workflow_dispatch) starts it by hand.
+name: keep-awake
+
+on:
+  schedule:
+    - cron: "23 */4 * * *"     # 00:23, 04:23, 08:23, 12:23, 16:23, 20:23 UTC
+  workflow_dispatch:
+
+jobs:
+  visit-site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"     # the hockey env's minor version
+      - name: Install Playwright and its Chromium browser
+        run: |
+          pip install playwright==1.65.3     # the version tested locally
+          python -m playwright install --with-deps chromium
+      - name: Visit the site (wake it if asleep)
+        run: python scripts/keep_awake.py

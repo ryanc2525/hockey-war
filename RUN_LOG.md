@@ -106,3 +106,38 @@ To repeat the fresh-venv check yourself:
   in `data/`. The local test allows it and nothing else.
 - The bit-for-bit fixture stores text columns (names, teams) as Python objects, so the test loads it with
   `allow_pickle=True`. That's safe here because it is our own file, made by `tests/make_fixtures.py`.
+
+## 5. Step 5: keeping the live site awake
+
+(Step 5 ran in a helper agent while step 2's model was being built, so it was committed before step 2.)
+
+**What was built, and why.** Streamlit Community Cloud puts a free app to sleep when nobody visits it for
+12 hours (the docs' "App hibernation" section:
+https://docs.streamlit.io/deploy/streamlit-community-cloud/manage-your-app). The next visitor then sees a
+"Yes, get this app back up!" button and has to wait. A recruiter clicking your link might give up. So a small
+robot visits the site regularly.
+
+**Files**
+
+- `scripts/keep_awake.py`: opens https://hockey-almanac.streamlit.app/ in a headless (invisible) Chrome using
+  Playwright. If the app is up, it prints "awake already". If the sleep page shows, it clicks the wake button
+  and waits for the app ("was asleep, clicked wake, now up"). Otherwise it prints "failed: ..." and exits with
+  code 1. It only visits and clicks that one button.
+- `.github/workflows/keep_awake.yml`: GitHub runs the script every 4 hours (at minute 23, UTC), and you can
+  also start it by hand from the Actions tab ("Run workflow").
+
+**Results**
+
+- Local run against the live site: `Visiting https://hockey-almanac.streamlit.app/` then `awake already`
+  (exit code 0, about 5 seconds). The site was awake, so the click-to-wake path has not been seen on a real
+  sleeping app yet. A run against a made-up address printed `failed: Page.goto: net::ERR_NAME_NOT_RESOLVED`
+  and exited with 1, as it should.
+- The YAML file parses (`yaml.safe_load`).
+
+**How to check it**
+
+    /opt/anaconda3/envs/hockey/bin/python scripts/keep_awake.py
+
+**Important:** the workflow does nothing until you push it to `main` on GitHub. Also, GitHub turns off
+scheduled workflows after 60 days with no commits to the repo; any commit (or the Actions tab) turns it back
+on.
