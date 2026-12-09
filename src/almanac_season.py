@@ -234,7 +234,7 @@ def _csv_lines(df):
     return df.to_csv(index=False, header=False, lineterminator="\n").splitlines(keepends=True)
 
 
-def export_season(cards, grid, totals, meta, app_dir, raw_columns, slim_copy_path):
+def export_season(cards, grid, totals, meta, app_dir, raw_columns, slim_copy_path, shots=None):
     """
     Write the in-progress season to the public app files, only after every check passes in memory:
       - cards: notebook 09's slim-table path (player_card.export_app_table, by season) writes the private copy
@@ -245,6 +245,10 @@ def export_season(cards, grid, totals, meta, app_dir, raw_columns, slim_copy_pat
     Checks: check_app_table (no raw MoneyPuck column), check_shot_tables, check_meta, and every other season's rows
     unchanged (lines byte for byte, and the parsed tables equal). Files are written to .partial first and moved into
     place (os.replace). Returns a small report.
+    shots (add-only, Autonomous Run 2): this season's play-by-play shot rows (parse_games). When given, the 3 ft shot
+    map files (app_data/shot_cells.csv, goal_cells.csv, shot_cells.json; src/shot_cells.py) get this season's rows
+    replaced too, after their own check (squares add up to the play-by-play counts exactly; other seasons
+    unchanged). shots=None (the default) does exactly what this function did before.
     """
     from player_card import export_app_table
     from public_names import load_names
@@ -280,8 +284,22 @@ def export_season(cards, grid, totals, meta, app_dir, raw_columns, slim_copy_pat
         texts[name] = text
         report[name] = {"other_season_rows_kept": kept, "season_rows": len(lines), "rows": len(new)}
     texts["cards_in_progress.json"] = json.dumps(meta, indent=1) + "\n"
+    if shots is not None:                                                  # the 3 ft map: built and checked first
+        import shot_cells as SC
+        s_shots = shots[shots["season"] == season]
+        if len(s_shots) != len(shots):
+            raise ValueError("the shot rows must all be the in-progress season")
+        c_new, g_new, m_new = SC.build_cells(s_shots, {season: meta["through"]})
+        SC.check_shot_cells(c_new, g_new, m_new, SC.pbp_counts(s_shots))
+        SC.read_cells(app_dir)                                             # the existing files pass their check
     for name, text in texts.items():                                       # every check passed: write
         tmp = app_dir / (name + ".partial")
         tmp.write_text(text)
         os.replace(tmp, app_dir / name)
+    if shots is not None:
+        c, g, m = SC.replace_season(app_dir, season, c_new, g_new, m_new["seasons"][str(season)])
+        report["shot_cells.csv"] = {"season_rows": len(c_new), "rows": len(c),
+                                    "other_season_rows_kept": int((c["season"] != season).sum())}
+        report["goal_cells.csv"] = {"season_rows": len(g_new), "rows": len(g),
+                                    "other_season_rows_kept": int((g["season"] != season).sum())}
     return report

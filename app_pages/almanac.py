@@ -25,8 +25,8 @@ import player_card
 import compare
 importlib.reload(player_card)               # pick up pushed changes to src/ without rebooting the app
 importlib.reload(compare)                   # after player_card, because compare imports from it
-import public_help as _ph, public_search as _ps, shot_map as _sm, card_html as _ch
-for _m in (_ph, _ps, _sm, _ch):              # card_html imports the other three, so it goes last
+import public_help as _ph, public_search as _ps, shot_map as _sm, shot_cells as _sc, card_html as _ch
+for _m in (_ph, _ps, _sm, _sc, _ch):              # card_html imports the other three, so it goes last
     importlib.reload(_m)
 from compare import compare_rows, compare_notes, compare_html
 from public_headshots import SILHOUETTE                  # the built-in silhouette (no photo)
@@ -34,9 +34,10 @@ import public_names as PN                                # NHL spellings (MoneyP
 import public_search as PS                               # accent-blind search ("stutzle" finds Stützle)
 import card_html as CH                                   # the HTML card (Run 2); draw_card stays for the notebooks
 import shot_map as SM                                    # the shot map as an SVG drawing
+import shot_cells as SC                                  # its 3 ft squares, from the NHL play-by-play (notebook 38)
 
 CARDS_PATH = ROOT / "app_data" / "cards.csv"
-SHOT_GRID_PATH = ROOT / "app_data" / "shot_grid.csv"        # pre-counted 5 ft cells (notebook 12)
+SHOT_CELLS_PATH = ROOT / "app_data" / SC.FILES["cells"]     # 3 ft squares from the NHL play-by-play (notebook 38)
 SHOT_TOTALS_PATH = ROOT / "app_data" / "shot_totals.csv"    # unblocked shots and goals per player-season
 HEADSHOTS_PATH = ROOT / "app_data" / "headshots.csv"        # NHL photo URL or the silhouette (notebook 29)
 IN_PROGRESS_PATH = ROOT / "app_data" / "cards_in_progress.json"   # the season in progress (notebook 35)
@@ -67,10 +68,16 @@ def load_cards(cards_mtime, totals_mtime, names_mtime=None):
 
 
 @st.cache_data
-def load_shot_grid(grid_mtime):
-    """Shot-map cells indexed by (playerId, season), so one player-season's rows are a quick lookup.
-    grid_mtime is part of the cache key (see load_cards)."""
-    return pd.read_csv(SHOT_GRID_PATH).set_index(["playerId", "season"]).sort_index()
+def load_shot_cells(cells_mtime):
+    """The shot map's squares (attempts and goals) indexed by (playerId, season), checked by shot_cells.read_cells.
+    (None, None, None) if the files are missing or fail the check: then the card shows a note instead of the map.
+    cells_mtime is part of the cache key (see load_cards)."""
+    try:
+        cells, goals, meta = SC.read_cells(ROOT / "app_data")
+    except (ValueError, OSError):
+        return None, None, None
+    return (cells.set_index(["playerId", "season"]).sort_index(),
+            goals.set_index(["playerId", "season"]).sort_index(), meta)
 
 
 @st.cache_data
@@ -114,11 +121,12 @@ def season_text(row):
     return row["season_label"]
 
 
-def shot_rows(player_id, season):
-    """This player-season's shot-map cells (always a table, possibly empty)."""
-    if (player_id, season) in shot_grid.index:
-        return shot_grid.loc[[(player_id, season)]].reset_index(drop=True)
-    return shot_grid.iloc[:0].reset_index(drop=True)
+def squares(table, player_id, season):
+    """One player-season's squares as [(gx, gy, count)] (empty if none)."""
+    if (player_id, season) not in table.index:
+        return []
+    t = table.loc[[(player_id, season)]]
+    return list(zip(t["gx"].astype(int), t["gy"].astype(int), t.iloc[:, -1].astype(int)))
 
 
 def photo_url(row):
@@ -128,13 +136,50 @@ def photo_url(row):
 
 
 def map_html(row):
-    """The shot map (SVG) and its legend for one player-season."""
-    g = shot_rows(int(row["playerId"]), int(row["season"]))
-    cells = [(int(x) + 25, int(y), int(n)) for x, y, n in zip(g["gx"], g["gy"], g["shots"])]     # 5 ft cells from x = 25
-    goals = [(int(x) + 25, int(y), int(n)) for x, y, n in zip(g["gx"], g["gy"], g["goals"]) if n > 0]
-    svg = SM.map_svg(cells, goals, 5, uid=f"p{int(row['playerId'])}s{int(row['season'])}",
-                     faint=not bool(row["qualified"]))
-    return SM.as_img(svg, f"Shot map: {row['name']}, {row['season_label']}") + SM.legend_html(5, sum(c[2] for c in cells), sum(c[2] for c in goals), source="MoneyPuck shot data")
+    """The shot map (SVG) and its legend for one player-season, or a note if the map files aren't there."""
+    if shot_cells is None:
+        return '<p class="hc-note">The shot map isn\'t available right now.</p>'
+    pid, season = int(row["playerId"]), int(row["season"])
+    cells, goals = squares(shot_cells, pid, season), squares(goal_cells, pid, season)
+    svg = SM.map_svg(cells, goals, SC.CELL_FT, uid=f"p{pid}s{season}", faint=not bool(row["qualified"]),
+                     title=f"Shot map: {row['name']}, {row['season_label']}")
+    n_att, n_goals = sum(c[2] for c in cells), sum(c[2] for c in goals)
+    note = None
+    if (n_att, n_goals) != (int(row["unblocked_shots"]), int(row["unblocked_goals"])):
+        note = "The totals above the map use MoneyPuck's count, which can differ by a shot or two."
+    return (SM.as_img(svg, f"Shot map: {row['name']}, {row['season_label']}")
+            + SM.legend_html(SC.CELL_FT, n_att, n_goals, source=SC.SOURCE, note=note))
+
+
+def league_map():
+    """Before a player is picked: the whole league's shot map for a season (every player's squares added up)."""
+    if shot_cells is None:
+        return
+    seasons = sorted((int(x) for x in cell_meta["seasons"]), reverse=True)
+    full = [x for x in seasons if not in_progress(x)]
+    st.subheader("Where the whole league shoots from")
+    map_col, text_col = st.columns([1.1, 1])
+    season = text_col.selectbox("League season", seasons, index=seasons.index(full[0]) if full else 0,
+                                key="league_season",
+                                format_func=lambda x: cards.loc[cards["season"] == x, "season_label"].iloc[0]
+                                + (" (in progress)" if in_progress(x) else ""))
+    c, g = SC.league_cells(shot_cells.reset_index(), goal_cells.reset_index(), season)
+    cells = list(zip(c["gx"], c["gy"], c["attempts"]))
+    info = cell_meta["seasons"][str(season)]
+    svg = SM.map_svg(cells, [], SC.CELL_FT, SM.LEAGUE_BINS, uid=f"league{season}", own_label="Own half",
+                     title=f"League shot map, {season}")
+    legend = SM.legend_html(SC.CELL_FT, info["attempts"], info["goals"], SM.LEAGUE_BINS, league=True, source=SC.SOURCE)
+    map_col.html(f"<style>{SM.LEGEND_CSS}</style><div style='max-width:640px'>{SM.as_img(svg, 'League shot map')}"
+                 f"{legend}</div>")
+    partial = (" The season is still being played, so the colors are lighter than a full season's (the color scale "
+               "is the same for every season).") if in_progress(season) else ""
+    text_col.markdown(
+        f"Every unblocked shot attempt by every NHL skater: {info['games']:,} games, through "
+        f"{short_date(info['through'])}. Each square is 3 ft x 3 ft; the darker the color, the more attempts came "
+        f"from there.{partial} Goals aren't drawn one by one here (there are {info['goals']:,}).\n\n"
+        "The dark area right in front of the net is the **slot**, where most goals come from. The two red patches "
+        "farther out are the faceoff circles, a favorite spot for one-timers.\n\n"
+        "Pick a player above to see his own map, with every goal he scored.")
 
 
 def pick(prefix, label):
@@ -168,7 +213,7 @@ def pick(prefix, label):
 
 cards, players = load_cards(mtime(CARDS_PATH), mtime(SHOT_TOTALS_PATH),
                              mtime(NAMES_PATH) if NAMES_PATH.exists() else None)
-shot_grid = load_shot_grid(mtime(SHOT_GRID_PATH))
+shot_cells, goal_cells, cell_meta = load_shot_cells(mtime(SHOT_CELLS_PATH) if SHOT_CELLS_PATH.exists() else 0)
 headshots = load_headshots(mtime(HEADSHOTS_PATH) if HEADSHOTS_PATH.exists() else 0)
 live = load_in_progress(mtime(IN_PROGRESS_PATH) if IN_PROGRESS_PATH.exists() else 0)
 labels = cards.drop_duplicates("season").sort_values("season")
@@ -183,6 +228,7 @@ st.caption(f"{span} NHL skaters. Type a name to search. Data: MoneyPuck.com, NHL
 a = pick("a", "Player")
 if a is None:
     st.info(f"Pick a player to see his card. The list is sorted by total WAR from {span}, highest first.")
+    league_map()
 else:
     card_slot = st.container()                          # the card goes here, unless the comparison replaces it
     show_card = True

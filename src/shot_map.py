@@ -30,7 +30,7 @@ CORNER = 28.0
 # BINS[i] = (lowest count in the bin, color). Chosen in notebook 38 from the league distribution (see RUN_LOG_2.md).
 BINS = [(1, "#fbe1df"), (2, "#f2a29c"), (3, "#e34948"), (5, "#a8191f"), (8, "#d9622b"), (12, "#c9962f")]
 # The league map sums every player: its own fixed bins (attempts from a cell over the whole league season)
-LEAGUE_BINS = [(1, "#fbe1df"), (25, "#f2a29c"), (75, "#e34948"), (200, "#a8191f"), (450, "#d9622b"), (900, "#c9962f")]
+LEAGUE_BINS = [(1, "#fbe1df"), (25, "#f2a29c"), (100, "#e34948"), (250, "#a8191f"), (600, "#d9622b"), (1200, "#c9962f")]
 LINE = "#52514e"
 GOAL_FILL, GOAL_RING = "#111111", "#ffffff"
 
@@ -171,7 +171,8 @@ def _half_svg(cv, cells, goals, cell, bins, goal_r, clip_id, detail):
             f'<g>{_goals(cv, goals, cell, goal_r)}</g>')
 
 
-def map_svg(cells, goals, cell, bins=BINS, scale=5.2, inset_scale=1.7, uid="m", faint=False, title=None):
+def map_svg(cells, goals, cell, bins=BINS, scale=5.2, inset_scale=1.7, uid="m", faint=False, title=None,
+            own_label="His own half"):
     """
     The map (both halves) as one <svg>.
     cells: [(gx, gy, attempts)], goals: [(gx, gy, goals)], cell: the square size in feet.
@@ -190,7 +191,7 @@ def map_svg(cells, goals, cell, bins=BINS, scale=5.2, inset_scale=1.7, uid="m", 
            f'preserveAspectRatio="xMinYMin meet" role="img" aria-label="{html.escape(title or "Shot map")}"'
            f'{" opacity=\"0.45\"" if faint else ""}>',
            _half_svg(main, cells, goals, cell, bins, max(2.6, cell * scale * 0.36), f"{uid}-a", True),
-           f'<text x="{_fmt(w + gap)}" y="{_fmt(label_y - 14)}" font-size="11" fill="{LINE}">His own half</text>',
+           f'<text x="{_fmt(w + gap)}" y="{_fmt(label_y - 14)}" font-size="11" fill="{LINE}">{html.escape(own_label)}</text>',
            f'<text x="{_fmt(w + gap)}" y="{_fmt(label_y)}" font-size="11" fill="{LINE}">{own:,} attempt'
            f'{"" if own == 1 else "s"}</text>',
            _half_svg(inset, cells, goals, cell, bins, max(1.8, cell * inset_scale * 0.4), f"{uid}-b", False),
@@ -207,17 +208,18 @@ def as_img(svg, alt="Shot map"):
     return f'<img class="sm-svg" alt="{html.escape(alt)}" src="data:image/svg+xml;base64,{data}"/>'
 
 
-def legend_html(cell, n_attempts, n_goals, bins=BINS, league=False, source="NHL play-by-play"):
-    """The legend under the map: color bins, square size, goal marker, this map's own totals, the source."""
+def legend_html(cell, n_attempts, n_goals, bins=BINS, league=False, source="NHL play-by-play", note=None):
+    """The legend under the map: color bins, square size, goal marker (not on the league map, which draws no
+    goals), this map's own totals, the source, and an optional note."""
     sw = "".join(f'<span class="sm-sw"><i style="background:{c}"></i>{html.escape(lab)}</span>'
                  for (_, c), lab in zip(bins, bin_labels(bins)))
     who = "the whole league" if league else "him"
     return (f'<div class="sm-legend">'
             f'<div class="sm-row"><b>Unblocked attempts from each square</b> {sw}</div>'
             f'<div class="sm-row"><span class="sm-sq"></span>Each square = {_fmt(cell)} ft x {_fmt(cell)} ft'
-            f'<span class="sm-goal"><i class="sm-goal-dot"></i> a goal</span></div>'
-            f'<div class="sm-row">This map: {n_attempts:,} unblocked attempts and {n_goals:,} goals by {who}. '
-            f'Source: {html.escape(source)}.</div></div>')
+            + ("" if league else '<span class="sm-goal"><i class="sm-goal-dot"></i> a goal</span>') + '</div>'
+            f'<div class="sm-row">This map: {n_attempts:,} unblocked attempt{"" if n_attempts == 1 else "s"} and {n_goals:,} goal{"" if n_goals == 1 else "s"} by {who}. '
+            f'Source: {html.escape(source)}.{" " + html.escape(note) if note else ""}</div></div>')
 
 
 LEGEND_CSS = """
@@ -229,5 +231,5 @@ LEGEND_CSS = """
 .sm-sq {display:inline-block; width:10px; height:10px; background:#e34948; margin-right:4px;}
 .sm-goal {display:inline-flex; align-items:center; gap:4px; margin-left:8px;}
 .sm-goal-dot {display:inline-block; width:11px; height:11px; border-radius:50%; background:#111111;
-               border:2px solid #ffffff; box-shadow:0 0 0 2px #e34948;}
+               border:2px solid #ffffff; box-shadow:0 0 0 1px #8f8e88;}
 """

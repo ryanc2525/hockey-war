@@ -1,0 +1,56 @@
+{
+ "built": "2026-12-09T19:25:06Z",
+ "cell_ft": 3.0,
+ "grid": {
+  "nx": 67,
+  "ny": 29,
+  "x0": -100.0,
+  "y0": -42.5
+ },
+ "penalty_shots": true,
+ "seasons": {
+  "2021": {
+   "attempts": 113290,
+   "games": 1312,
+   "goals": 8150,
+   "players": 992,
+   "through": "2022-05-01"
+  },
+  "2022": {
+   "attempts": 114088,
+   "games": 1312,
+   "goals": 8248,
+   "players": 941,
+   "through": "2023-04-14"
+  },
+  "2023": {
+   "attempts": 114839,
+   "games": 1312,
+   "goals": 8086,
+   "players": 908,
+   "through": "2024-04-18"
+  },
+  "2024": {
+   "attempts": 112237,
+   "games": 1312,
+   "goals": 7901,
+   "players": 913,
+   "through": "2025-04-17"
+  },
+  "2025": {
+   "attempts": 112091,
+   "games": 1312,
+   "goals": 8086,
+   "players": 937,
+   "through": "2026-04-16"
+  },
+  "2026": {
+   "attempts": 40447,
+   "games": 485,
+   "goals": 3039,
+   "players": 811,
+   "through": "2026-12-07"
+  }
+ },
+ "source": "NHL play-by-play"
+}

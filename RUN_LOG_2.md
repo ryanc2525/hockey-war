@@ -163,3 +163,99 @@ the Franchise pickers didn't have it.
   keeps images (the same trick the photos use with CSS backgrounds).
 - The Almanac reloads the new src modules (public_help, public_search, shot_map, card_html) on every run, like it
   already did for player_card and compare, so a pushed change shows up without restarting the live app.
+
+## 3. Step 3: shot maps
+
+**Diagnosis of the old map** (matplotlib, `player_card._shot_map`, still used by the notebooks):
+
+- It blurred the counts (a Gaussian, 1 square wide) and then divided by the player's own busiest square
+  (`dens / dens.max()`). So the darkest color meant "his busiest spot", whether that spot had 4 shots or 40: a
+  14-shot player looked as hot as McDavid, and the blur spread color into squares he never shot from.
+- Squares were 5 ft, covering only the offensive zone, with no own-half view and no legend.
+- The colormap ran from pale to a lemon yellow at the top.
+
+**The new map** (`src/shot_map.py`, an SVG drawing, no matplotlib):
+
+- Half-rink view (center line to the end boards, net at the top, the shooter's left on screen left), plus a small
+  inset of his own half, and a legend underneath (color bins, square size, goal marker, the map's own totals,
+  "Source: NHL play-by-play").
+- 3 ft squares drawn edge to edge (a quarter-pixel overlap, crisp edges), no blur: an empty square stays empty.
+- Every goal is its own dot (dark center, white ring: readable on white and on dark red); several goals in one
+  square are nudged apart.
+- **Colors** by how many unblocked attempts came from a square, the same bins for every player and season:
+
+  | attempts | hex | share of player squares (all seasons) |
+  |---|---|---|
+  | 1 | #fbe1df (pale pink) | 77.3% |
+  | 2 | #f2a29c (light red) | 15.3% |
+  | 3-4 | #e34948 (red) | 6.0% |
+  | 5-7 | #a8191f (deep red) | 1.2% |
+  | 8-11 | #d9622b (orange) | 0.20% |
+  | 12+ | #c9962f (muted amber) | 0.04% (about 1 square in 2,500) |
+
+  The league map (every player added up) has its own bins with the same colors: 1-24, 25-99, 100-249, 250-599,
+  600-1,199, 1,200+ (amber = 0.22% of league squares in full seasons). A test checks that no color is in the
+  yellow hue range.
+- **League map**: before a player is picked, the Almanac shows "Where the whole league shoots from", with a season
+  choice (default: the latest full season, 2025-26). For 2026-27 it says the colors are lighter because the
+  season is still being played (the scale is the same for every season, on purpose).
+
+**The data** (Ryan's amendment 1: only the NHL play-by-play):
+
+- New `src/shot_cells.py` and new notebook 38 (`notebooks/38_shot_cells.ipynb`, run fresh in 27 seconds). They
+  read `data/pbp_raw/<season>/` for 2021-22 to 2026-27 through `xg.game_shots` (the same parser and orientation as
+  notebooks 34 and 35, read-only), count unblocked attempts and goals per player, season and 3 ft square, and
+  write three new tracked files:
+  - `app_data/shot_cells.csv` (playerId, season, gx, gy, attempts): 445,267 rows, 9.2 MB;
+  - `app_data/goal_cells.csv` (playerId, season, gx, gy, goals): 39,853 rows, 0.8 MB;
+  - `app_data/shot_cells.json`: source "NHL play-by-play", the grid, and each season's through date, games,
+    attempts, goals and players.
+- `data/shots_2021-2025.parquet` (MoneyPuck's shot file) is not read anywhere in step 3; a test checks the step 3
+  code doesn't name it. `shot_grid.csv` and `shot_totals.csv` are untouched.
+- 2026-27 stops at the cards' date (Dec 7, 485 games), so the map and the card cover the same games.
+- Orientation check in notebook 38: 97.7% of attempts are in the attacking half, and Ovechkin's 2021-22 attempts
+  lean to his left (+y), busiest at the top of the left faceoff circle.
+- **Why 3 ft, not 2.5 ft**: the NHL records whole feet, so a 3 ft square always holds 3 x 3 possible spots, while
+  2.5 ft squares alternate between 2 and 3 (a striped look on busy maps). Sizes were close (9.8 vs 9.2 MB).
+- **The allowlist** (`shot_cells.check_shot_cells`): exact columns, whole numbers, squares on the grid, no
+  duplicates or empty squares, goals never more than attempts, meta keys exact, source must be "NHL play-by-play",
+  no MoneyPuck shot-file column names (xGoal, xCord, shotWasOnGoal, arenaAdjusted..., and so on) in any column or
+  meta key, meta totals equal the tables. With the play-by-play counts given, every player-season's squares must add
+  up to the play-by-play's own attempts and goals **exactly** (5,502 player-seasons, all exact).
+
+**Differences from `shot_totals.csv`** (logged, not tested; the numbers above the map still come from
+shot_totals, which is MoneyPuck's count for 2021-22 to 2025-26 and the play-by-play's for 2026-27). Play-by-play
+minus shot_totals, per player-season:
+
+| season | player-seasons | differ | mean | mean of abs | max abs | goals differ | goals max abs |
+|---|---|---|---|---|---|---|---|
+| 2021-22 | 992 | 108 | +0.14 | 0.32 | 47 | 27 | 2 |
+| 2022-23 | 941 | 97 | +0.04 | 0.20 | 27 | 23 | 2 |
+| 2023-24 | 908 | 179 | +0.06 | 0.23 | 4 | 18 | 2 |
+| 2024-25 | 913 | 309 | +0.10 | 0.46 | 6 | 30 | 2 |
+| 2025-26 | 937 | 341 | +0.09 | 0.52 | 8 | 15 | 1 |
+| 2026-27 | 811 | 0 | 0 | 0 | 0 | 0 | 0 |
+
+The big gaps are name mix-ups between players who share a last name on the same team: Seth and Caleb Jones (CHI,
+47 attempts in 2021-22 and 27 in 2022-23) and Jack and Erik Johnson (16 in 2021-22). The NHL's ids are used. When
+a card's map totals differ from the numbers above it, the legend says so ("The totals above the map use
+MoneyPuck's count, which can differ by a shot or two").
+
+**Weekly**: `almanac_season.export_season(..., shots=None)` gained an add-only `shots` argument. With it, the
+in-progress season's rows of the three new files are replaced (built and checked against the play-by-play counts
+before anything is written; other seasons checked unchanged). Notebook 35's export cell now passes
+`shots=shots26` (a source edit only; notebook 35 was NOT run). Ryan's next notebook 35 run refreshes the 2026-27
+squares. One side effect to know: notebook 35's saved 2025-26 parser check is keyed on a hash of `xg.py` and
+`almanac_season.py`, so the next run redoes that check once (about 10 seconds, nothing changes).
+
+**Tests** (`tests/test_shot_cells.py`): the committed files pass and add up, the size budget (under 20 MB), 12
+refusal cases, exact play-by-play totals (an off-by-one attempt or goal fails), the export with and without
+`shots` (a copy of app_data; the in-progress season replaced, every other season equal), notebook 35's call, the
+colors, the drawing (every square and goal drawn once), the league map on the empty Almanac. Private: the files
+equal a fresh rebuild from `data/pbp_raw`, square for square, with exact per player-season totals.
+
+**Screenshots**: before `/tmp/run2_shots/before_{mcdavid_2025-26, seider_2025-26, lafferty_2025-26,
+stutzle_2026-27}.png` and `before_almanac_empty.png`; after `/tmp/run2_shots/after_*.png` for the same four players
+(each with a `_full.png`) and `after_league_map.png`. Checked: McDavid's map is dense around the net with an amber
+square in the slot; Lafferty's (14 attempts) is a few pale squares, no longer as dark as a star's; the league map
+shows the slot and the faceoff circles.

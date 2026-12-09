@@ -168,8 +168,9 @@ HELP.update({
     "card:Unblocked shots": "Shots on goal + missed shots + goals (shots that weren't blocked), all situations.",
     "card:Shooting %": "Goals / unblocked shots.",
     "card:Offensive zone shots": "Unblocked shots taken from inside the offensive zone (past the blue line).",
-    "card:Shot map": "Where he shot from: each square is colored by how many unblocked shots he took from there (the "
-                     "same colors for every player and season), and each goal is a marker.",
+    "card:Shot map": "Where he shot from: each 3 ft square is colored by how many unblocked shot attempts he took from "
+                     "there (the same colors for every player and season), and each goal is a dot. From the NHL's "
+                     "play-by-play.",
 })
 
 # ---------------------------------------------------------------------------
