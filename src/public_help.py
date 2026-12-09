@@ -94,7 +94,8 @@ HELP.update({
     "OTL": "Losses in overtime or a shootout while he was the goalie of record (worth 1 standings point to his team)",
     "W-L-OTL": "His wins, regulation losses and overtime or shootout losses as the goalie of record",
     "Saves": "Shots on goal he stopped",
-    "Shots against": "Shots on goal he faced (saves + goals against)",
+    "Shots against": "Shots on goal he faced (saves + goals on shots; the NHL counts a rare goal, like an own goal, as "
+                     "a goal against without a shot)",
     "GA": "Goals against: goals scored on him",
     "SV%": "Save percentage: the share of shots on goal he stopped (saves / shots against). The league average is "
            "around .900." + SMALL_SAMPLE,

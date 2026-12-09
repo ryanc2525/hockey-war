@@ -10,13 +10,16 @@ Three views (app_pages/forecast.py calls show_latest()):
   - Standings: each division, points so far and projected, the 10th-90th range, playoff, division and Presidents'
     odds, and the change since the previous entry (named by its date);
   - Team: a team's playoff odds and projected points across every entry, and its roster;
-  - Players: a sortable leaderboard of projected season points (skaters; goalie projections aren't published).
+  - Players: a sortable leaderboard of projected season points (skaters; goalie projections aren't published, but the
+    Goalies view and the Team view's goalie table show this season's real stats from app_data/goalies/<date>/,
+    notebook 37, read through public_goalies.read_latest, which checks the allowlist).
 
 A fourth section, "How accurate has this been?", reads the newest app_data/grading/<results date>/ folder (notebook 36,
 src/grading.py) through public_grading.read_latest, which checks it against its allowlist; hidden with a note if
 there is none.
 
-Only pandas, altair (it comes with Streamlit), public_forecast, public_headshots and public_grading (pandas only) are imported, so
+Only pandas, altair (it comes with Streamlit), public_forecast, public_headshots, public_grading, public_goalies (pandas
+only), public_help and public_search (standard library) are imported, so
 it runs on the live site, which has no data/ folder and no scipy. Two more public files are read: app_data/headshots.csv
 (photos) and the public simulator bundle's real results (app_data/simulator/updated/current/evidence/results.csv,
 for the Team view's points path), each checked against its allowlist on load. The one live call: the Standings'
@@ -40,6 +43,7 @@ import streamlit as st
 ROOT = Path(__file__).resolve().parent.parent            # the project folder (this file is in app_pages/)
 SNAP_ROOT = ROOT / "app_data" / "forecast"
 GRADING_ROOT = ROOT / "app_data" / "grading"            # notebook 36's report card (public_grading.py)
+GOALIES_ROOT = ROOT / "app_data" / "goalies"            # notebook 37's goalie stats (HOCKEY_GOALIES_DIR overrides)
 HEADSHOTS_PATH = ROOT / "app_data" / "headshots.csv"   # NHL photo URL or the silhouette
 RESULTS_PATH = ROOT / "app_data" / "simulator" / "updated" / "current" / "evidence" / "results.csv"   # real scores
 RESULTS_KEY = "updated/current/evidence/results.csv"   # its name in public_simulator's allowlist
@@ -105,6 +109,75 @@ def _pgr():
     _pf()
     import public_grading
     return public_grading
+
+
+def _pgo():
+    """src/public_goalies.py: the goalie stats' allowlist, check and reader (pandas only)."""
+    _pf()
+    import public_goalies
+    return public_goalies
+
+
+def goalies_root():
+    """app_data/goalies/, or the folder in HOCKEY_GOALIES_DIR (the tests use it). Read at call time."""
+    return Path(os.environ.get("HOCKEY_GOALIES_DIR") or GOALIES_ROOT)
+
+
+def _goalies_stamp():
+    """Changes when a goalie folder is added (part of load_goalies' cache key)."""
+    root = goalies_root()
+    if not root.exists():
+        return (str(root),)
+    return (str(root),) + tuple(sorted((p.name, p.stat().st_mtime) for p in root.iterdir()))
+
+
+@st.cache_data(show_spinner=False)
+def load_goalies(stamp):
+    """The newest goalie folder that passes public_goalies' check: (through, table, meta), or None. stamp[0] is the
+    folder."""
+    return _pgo().read_latest(stamp[0])
+
+
+def goalie_table(g, stats):
+    """The goalie rows (from the forecast entry: name, age, preseason OVR) with this season's stats joined on
+    playerId. GP sits right before the rate stats (SV%, GAA, GSAx): small samples are noisy. Returns (table, number
+    columns, decimals)."""
+    have_gsax = bool(stats[2]["gsax_published"])
+    st_ = stats[1].set_index("playerId")
+    rows = g.assign(**{c: g["playerId"].map(st_[c]) for c in ["gs", "w", "l", "otl", "saves", "shots_against", "ga",
+                                                             "sv_pct", "gaa", "gsax", "gp"]})
+    rec = (rows["w"].fillna(0).astype(int).astype(str) + "-" + rows["l"].fillna(0).astype(int).astype(str) + "-"
+           + rows["otl"].fillna(0).astype(int).astype(str))
+    t = pd.DataFrame({"Photo": photos(rows["playerId"]), "Goalie": rows["name"], "Team": rows["team"],
+                      "Age": rows["age"].round().astype("Int64"), "Preseason OVR": rows["ovr"],
+                      "GS": rows["gs"].fillna(0).astype("Int64"), "W-L-OTL": rec,
+                      "Saves": rows["saves"].fillna(0).astype("Int64"),
+                      "Shots against": rows["shots_against"].fillna(0).astype("Int64"),
+                      "GP": rows["gp"].fillna(0).astype("Int64"), "SV%": rows["sv_pct"], "GAA": rows["gaa"]})
+    if have_gsax:
+        t["GSAx"] = rows["gsax"]
+    return t
+
+
+def goalie_config(t):
+    """Column settings: numbers right-aligned, SV% as .915, GAA two decimals, GSAx one decimal with a sign."""
+    cfg = column_help(t, numbers=["Age", "Preseason OVR", "GS", "Saves", "Shots against", "GP"])
+    fmt = {"SV%": "%.3f", "GAA": "%.2f", "GSAx": "%+.1f"}
+    for c, f in fmt.items():
+        if c in t.columns:
+            cfg[c] = st.column_config.NumberColumn(c, help=_phelp().help_for(c), format=f)
+    return cfg
+
+
+def goalie_note(stats):
+    """The caption under a goalie table (it replaces "Goalie projections aren't published yet." where the stats
+    show)."""
+    through, _, meta = stats
+    gsax = (" GSAx (goals saved above expected) comes from this site's own expected-goals model, built from the NHL's "
+            "play-by-play; above 0 = better than an average goalie facing the same shots.") if meta["gsax_published"] else ""
+    return (f"This season's real stats, through {nice(through)} (NHL boxscores).{gsax} GP sits next to the rate stats "
+            "(SV%, GAA, GSAx) because small samples are noisy: a few games can make a goalie look very good or very bad. "
+            "The forecast doesn't project goalie stats.")
 
 
 @st.cache_data(show_spinner=False)
@@ -636,7 +709,13 @@ def show_team(entries, latest):
                "the Proj columns are text, so clicking their headers sorts them as text, not by number. Pts/game: points "
                "per game, preseason vs. updated with this season's games. Hover over a column name for more.")
     g = p[(p["team"] == team) & (p["position"] == "G")].sort_values("gp", ascending=False)
-    if len(g):
+    stats = load_goalies(_goalies_stamp())
+    if len(g) and stats is not None:
+        st.markdown(f"**{team} goalies**")
+        gt = goalie_table(g, stats).drop(columns=["Team"]).sort_values(["GP", "Saves"], ascending=False)
+        st.dataframe(gt, hide_index=True, width="stretch", row_height=PHOTO_ROW, column_config=goalie_config(gt))
+        st.caption(goalie_note(stats))
+    elif len(g):
         st.markdown(f"**{team} goalies**")
         gt = pd.DataFrame({"Photo": photos(g["playerId"]), "Goalie": g["name"], "Age": g["age"].round().astype("Int64"),
                            "Preseason OVR": g["ovr"], "GP": g["gp"]})
@@ -663,12 +742,24 @@ def show_players(E):
                        "don't matter).")
             return
     if pos == "Goalies":
-        st.caption("Goalie projections aren't published yet.")
-        d = d.sort_values(["gp", "ovr"], ascending=False)
-        gt = pd.DataFrame({"Photo": photos(d["playerId"]), "Player": d["name"], "Team": d["team"],
-                           "Preseason OVR": d["ovr"], "GP": d["gp"]})
-        st.dataframe(gt, hide_index=True, width="stretch", height=560, row_height=PHOTO_ROW,
-                     column_config=column_help(gt, numbers=["Preseason OVR", "GP"]))
+        stats = load_goalies(_goalies_stamp())
+        if stats is None:
+            st.caption("Goalie projections aren't published yet.")
+            d = d.sort_values(["gp", "ovr"], ascending=False)
+            gt = pd.DataFrame({"Photo": photos(d["playerId"]), "Player": d["name"], "Team": d["team"],
+                               "Preseason OVR": d["ovr"], "GP": d["gp"]})
+            st.dataframe(gt, hide_index=True, width="stretch", height=560, row_height=PHOTO_ROW,
+                         column_config=column_help(gt, numbers=["Preseason OVR", "GP"]))
+            return
+        gt = goalie_table(d, stats)
+        played = gt[gt["GP"] > 0]
+        sort = ["GSAx", "GP"] if "GSAx" in gt.columns else ["SV%", "GP"]
+        gt = pd.concat([played.sort_values(sort, ascending=False), gt[gt["GP"] == 0]])
+        st.caption(f"{int((gt['GP'] > 0).sum())} goalies have played this season, sorted by "
+                   f"{'GSAx' if 'GSAx' in gt.columns else 'save percentage'}. Click a column header to sort. "
+                   + goalie_note(stats))
+        st.dataframe(gt.rename(columns={"Goalie": "Player"}), hide_index=True, width="stretch", height=560,
+                     row_height=PHOTO_ROW, column_config=goalie_config(gt.rename(columns={"Goalie": "Player"})))
         return
     d = d.sort_values("season_p", ascending=False)
     rng = lambda c: (d[f"{c}_p10"].round().astype("Int64").astype(str) + "-"

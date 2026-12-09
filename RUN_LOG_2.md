@@ -295,3 +295,72 @@ Lafferty vs McDavid 2025-26) and checks the switch comes before the card.
 **Decision**: the header stat line (GP, G, A, P, TOI/GP) isn't marked: those have no percentile, and the marker
 rule is "higher percentile". The old table bolded the higher goal, assist and point totals; now the stat line sits
 in each player's header.
+
+## 5. Step 5: goalie stats
+
+**Result: GSAx passed its check and is published.** Pearson r = **0.988** between our GSAx and MoneyPuck's (47
+goalies with 300+ shots against, through Dec 7), Spearman 0.988; no goalie ranked more than 10 places from
+MoneyPuck's rank (the largest gap is 2). League scale factor k = **0.9948**.
+
+**What was built**
+
+- `src/goalie_stats.py` (private build): per goalie, from the saved NHL boxscores
+  (`data/schedule_raw/2026-27/boxscores/`) through the Almanac's date (Dec 7, 485 games): GP (time on ice above
+  0:00), GS, W-L-OTL (decisions W, L, O), saves, shots against, goals against, SV% (saves / shots against) and GAA
+  (goals x 60 / minutes). A traded goalie's team is his latest one; his totals include both teams.
+- `src/goalie_xg.py` (private build): notebook 34's chosen LightGBM (15 leaves, rate 0.03, 760 trees, its other
+  settings, seed 34), trained exactly as in notebook 34 on 566,545 non-penalty attempts from 2021-22 to 2025-26 with
+  `xg.feature_frame` (its leak guard included), applied to the 40,052 attempts of 2026-27 that a goalie faced (goalie
+  in net, no penalty shots). The goalie is the play-by-play's `goalieInNetId`; `goalie_rows` walks the same events
+  as `xg.game_shots` and the two are checked to line up event by event (xg.py is unchanged, so notebook 35's parser
+  hash is unchanged). GSAx = k x expected goals against - goals against; it adds up to 0 over the league.
+- `src/public_goalies.py` (pandas only, used by the page): the allowlist (exact columns playerId, name, team, gp, gs,
+  w, l, otl, saves, shots_against, ga, sv_pct, gaa, gsax; exact meta keys; whole-number counts; GS <= GP;
+  W + L + OTL <= GP; saves <= shots against; SV% equal to saves / shots against; NHL team codes; plain-letter names;
+  a word guard against MoneyPuck goalie-file words such as xGoals, flurry, danger, rebound, unblocked, icetime,
+  freeze; GSAx present exactly when meta says it's published), `write_goalies` (a temporary folder, read back,
+  checked, then one rename; never overwrites), `read_latest` (skips a folder that fails).
+- Notebook 37 (`notebooks/37_goalie_stats.ipynb`, run fresh with nbconvert, about 1 minute): builds the stats,
+  checks them, trains the model, computes GSAx, runs the private MoneyPuck check, decides, writes
+  `app_data/goalies/2026-12-07/` (goalies.csv for 81 goalies, meta.json). Weekly, after notebook 36. It downloads
+  nothing unless `FETCH_NHL = True`. Notebook 29 is unchanged.
+- The page (`app_pages/latest_forecast.py`): the Team view's goalie table and the Players tab's Goalies view now show
+  GS, W-L-OTL, saves, shots against, GP, SV%, GAA and GSAx, with GP right before the rate stats, and every header's
+  hover text (SV%, GAA, GSAx) ends with "Small samples are noisy...". The Goalies view lists goalies who played,
+  sorted by GSAx, then the rest. The caption "Goalie projections aren't published yet." is replaced only in those two
+  places (by a note on the stats, their date and source, small samples, and "The forecast doesn't project goalie
+  stats."). Without a goalie folder the page shows exactly what it showed before (tested).
+
+**Checks of the basic stats**
+
+- Against the NHL stats API (amendment 2: one read-only request,
+  `api.nhle.com/stats/rest/en/goalie/summary`, aggregated over games through Dec 7, saved privately in
+  `data/current_raw/goalie_summary_through_2026-12-07.json`, never tracked): of the 67 goalies with 5+ GP, **65 are
+  identical** in GP, GS, W, L, OTL, saves, shots against, GA and minutes. Two differ by 1-2 shots and saves (Juuse
+  Saros 570/623 vs the NHL's 572/625, and playerId 8477968 316/364 vs 317/364): almost surely scoring changes the NHL
+  made after our boxscores were saved. GA, wins and minutes still match.
+- Against the club stats notebook 29 saved on Nov 10 (per goalie per team, games before that day): **76 of 76
+  identical**.
+- Found while checking: in 5 games the NHL counts a goal against that isn't a shot on goal (an own goal, for
+  example), so "saves + GA = shots against" doesn't always hold. The allowlist checks saves <= shots against and
+  GA >= shots against - saves instead, and the Shots against hover text says so.
+
+**Hockey check** (top and bottom 5 by our GSAx, 300+ shots): top Wallstedt (MIN), Hofer (STL), Sorokin (NYI), Fowler
+(MTL), Ullmark (OTT); bottom Vejmelka (UTA), Gibson (DET), Cossa (UTA), Allen (NJD), Dostal (ANA). Each is within
+2 places of MoneyPuck's rank. GSAx and SV% agree (r = 0.91), with GSAx adjusting for shot difficulty. Because both
+GSAx numbers subtract the same goals, the correlation is partly shared; the expected goals against alone correlate
+at r = 0.996, so the two models agree on shot difficulty too.
+
+**Privacy**: no MoneyPuck number is in any public file. Notebook 37's outputs (tracked) show our numbers and the
+ranks only; MoneyPuck's own GSAx values are never printed (an early run printed them; that cell was changed and the
+notebook rerun before anything was committed).
+
+**Housekeeping**: the first notebook 37 run hit a bug in my read-back check (it compared the temporary folder's
+name with the date) and left `app_data/goalies/.2026-12-07.partial`. I moved it out of the repo to the session
+scratchpad (`/private/tmp/claude-501/s/379872192569/scratchpad/leftover/`), not deleted, fixed the check, and reran.
+
+**Tests** (`tests/test_goalies.py`): the committed folder passes and adds up; 12 refusal cases; never overwrite and
+skip a bad newer folder; the Team view's goalie table (GP right before SV%, the small-sample note, the old caption
+gone), the Goalies view (sorted by GSAx, Wallstedt's numbers equal the file), and the page without goalie stats
+(old caption back). Private: the stats equal summed boxscore lines; 5+ goalies match the NHL's totals exactly; the
+GSAx rebuild from the play-by-play gives the published numbers.
