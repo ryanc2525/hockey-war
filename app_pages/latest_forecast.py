@@ -138,6 +138,9 @@ def load_goalies(stamp):
     return _pgo().read_latest(stamp[0])
 
 
+BLANK = "\u2013"           # shown in an empty number cell (no projection, no games); Streamlit's own would be "None"
+
+
 def shown_as(df, texts):
     """A Styler that keeps every column's number (so clicking a header sorts by the number) but SHOWS the given text
     in some cells: texts = {column: Series of display text, same index as df}. The text goes in as a fixed format
@@ -153,7 +156,8 @@ def proj_text(d, c, digits=0):
     """'50 (40-60)': the projected season total, then the 10th to 90th range, as shown in the tables."""
     whole = lambda x: x.round().astype("Int64").astype(str)
     mid = d[c].round(digits).map(lambda v: f"{v:.{digits}f}")
-    return mid + " (" + whole(d[f"{c}_p10"]) + "-" + whole(d[f"{c}_p90"]) + ")"
+    text = mid + " (" + whole(d[f"{c}_p10"]) + "-" + whole(d[f"{c}_p90"]) + ")"
+    return text.where(d[c].notna(), "\u2013")                   # a dash for a player with no projection
 
 
 def goalie_pool(p, stats):
@@ -749,7 +753,7 @@ def show_team(entries, latest):
     cfg = column_help(show, numbers=["Age", "Preseason OVR", "GP", "G", "A", "P"])
     for c in ppg:                              # always two decimals (1.00, not 1)
         cfg[c] = st.column_config.NumberColumn(c, help=HELP[c], format="%.2f")
-    st.dataframe(shown_as(show, proj), hide_index=True, width="stretch", row_height=PHOTO_ROW, column_config=cfg)
+    st.dataframe(shown_as(show, proj), hide_index=True, placeholder=BLANK, width="stretch", row_height=PHOTO_ROW, column_config=cfg)
     st.caption("G, A, P: real goals, assists and points so far. Proj: \"50 (40-60)\" means a projected 50 by the end of "
                "the season, with 8 simulated seasons in 10 between 40 and 60. Sorted by points so far, then projected "
                "points; click a header to sort (the Proj columns sort by the projected number). Pts/game: points per "
@@ -762,7 +766,7 @@ def show_team(entries, latest):
     if len(g) and stats is not None:
         st.markdown(f"**{team} goalies**")
         gt = goalie_table(g, stats).drop(columns=["Team"]).sort_values(["GP", "Saves"], ascending=False)
-        st.dataframe(goalie_view(gt), hide_index=True, width="stretch", row_height=PHOTO_ROW,
+        st.dataframe(goalie_view(gt), hide_index=True, placeholder=BLANK, width="stretch", row_height=PHOTO_ROW,
                      column_config=goalie_config(gt))
         st.caption(goalie_note(stats))
     elif len(g):
@@ -814,7 +818,7 @@ def show_players(E):
                    f"{'GSAx' if 'GSAx' in gt.columns else 'save percentage'}. Click a column header to sort. "
                    + goalie_note(stats))
         gt = gt.rename(columns={"Goalie": "Player"})
-        st.dataframe(goalie_view(gt), hide_index=True, width="stretch", height=560, row_height=PHOTO_ROW,
+        st.dataframe(goalie_view(gt), hide_index=True, placeholder=BLANK, width="stretch", height=560, row_height=PHOTO_ROW,
                      column_config=goalie_config(gt))
         return
     d = d.assign(so_far_p=d["g"] + d["a"]).sort_values(["so_far_p", "season_p"], ascending=False)
@@ -828,6 +832,6 @@ def show_players(E):
                "(every column sorts by its number). So far: real goals, assists and points (G-A-P; sorts by points). "
                "Proj: the projected season total (real so far + the simulated rest), then the range 8 simulated "
                "seasons in 10 end inside. Hover over a column name for more.")
-    st.dataframe(shown_as(table, texts), hide_index=True, width="stretch", height=560, row_height=PHOTO_ROW,
+    st.dataframe(shown_as(table, texts), hide_index=True, placeholder=BLANK, width="stretch", height=560, row_height=PHOTO_ROW,
                  column_config=column_help(table, numbers=["Preseason OVR", "GP", "So far", "Proj G", "Proj A",
                                                            "Proj P"]))

@@ -145,3 +145,57 @@ def test_compare_switch_is_above_the_card():
             walk(c)
     walk(at.main)
     assert order == ["toggle", "card"]
+
+
+# ---------------------------------------------------------------------------
+# Polish pass: different seasons need the better raw value too
+# ---------------------------------------------------------------------------
+def test_marker_needs_the_better_value_across_seasons():
+    assert CH.marker("89", "82", "high", 95.8, 97.8) is None              # higher percentile, lower value: no mark
+    assert CH.marker("89", "82", "high", 99.0, 97.8) == "a"               # both agree
+    assert CH.marker("89", "82", "low", 2.0, 3.0) == "a"                  # lower is better, lower value
+    assert CH.marker("89", "82", "low", 4.0, 3.0) is None
+    assert CH.marker("89", "82", "high", 97.8, 97.8) is None              # equal values
+    assert CH.marker("89", "82", "high", float("nan"), 97.8) is None
+    assert CH.marker("89", "82", "high") == "a"                           # same season: unchanged
+
+
+def _rows(h):
+    return {m.group(1): m.group(2) for m in re.finditer(r'data-col="([^"]+)" [^>]*data-win="([ab]?)"', h)}
+
+
+def test_schaefer_2026_vs_seider_2021_top_shot_speed_has_no_marker(cards):
+    a = cards[(cards["playerId"] == 8485366) & (cards["season"] == 2026)].iloc[0]       # Matthew Schaefer (D)
+    b = cards[(cards["name"] == "Moritz Seider") & (cards["season"] == 2021)].iloc[0]
+    assert a["shot_speed"] < b["shot_speed"] and a["pct_shot_speed"] > b["pct_shot_speed"]   # the case in question
+    h = CH.compare_html(a, b, "2026-27", "2021-22", "", "")
+    rows = _rows(h)
+    assert rows["shot_speed"] == ""
+    ra = {x["col"]: x for s in CH.card_rows(a) for x in s["rows"]}
+    rb = {x["col"]: x for s in CH.card_rows(b) for x in s["rows"]}
+    for col, win in rows.items():                                         # every mark agrees with the raw values
+        if win:
+            x, y = ra[col], rb[col]
+            better_a = x["value"] > y["value"] if x["direction"] == "high" else x["value"] < y["value"]
+            assert better_a == (win == "a"), col
+    assert "when the seasons differ the mark also needs the better value" in h
+
+
+def test_same_season_compare_is_unchanged(cards):
+    a = cards[(cards["name"] == "Connor McDavid") & (cards["season"] == 2025)].iloc[0]
+    b = cards[(cards["name"] == "Leon Draisaitl") & (cards["season"] == 2025)].iloc[0]
+    rows = _rows(CH.compare_html(a, b, "2025-26", "2025-26", "", ""))
+    ra = {x["col"]: x for s in CH.card_rows(a) for x in s["rows"]}
+    rb = {x["col"]: x for s in CH.card_rows(b) for x in s["rows"]}
+    for col, win in rows.items():
+        x, y = ra[col], rb[col]
+        direction = "era" if "era" in (x["direction"], y["direction"]) else x["direction"]
+        assert win == (CH.marker(x["pct_text"], y["pct_text"], direction) or ""), col
+
+
+def test_vs_sits_between_the_players(cards):
+    a = cards[(cards["name"] == "Connor McDavid") & (cards["season"] == 2025)].iloc[0]
+    b = cards[(cards["name"] == "Leon Draisaitl") & (cards["season"] == 2025)].iloc[0]
+    h = CH.compare_html(a, b, "2025-26", "2025-26", "", "")
+    i_a, i_vs, i_b = h.index("Connor McDavid"), h.index('class="cmp-vs"'), h.index("Leon Draisaitl")
+    assert i_a < i_vs < i_b

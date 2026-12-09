@@ -143,12 +143,21 @@ def map_html(row):
     cells, goals = squares(shot_cells, pid, season), squares(goal_cells, pid, season)
     svg = SM.map_svg(cells, goals, SC.CELL_FT, uid=f"p{pid}s{season}", faint=not bool(row["qualified"]),
                      title=f"Shot map: {row['name']}, {row['season_label']}")
-    n_att, n_goals = sum(c[2] for c in cells), sum(c[2] for c in goals)
-    note = None
-    if (n_att, n_goals) != (int(row["unblocked_shots"]), int(row["unblocked_goals"])):
-        note = "The totals above the map use MoneyPuck's count, which can differ by a shot or two."
+    t = panel_totals(row)
     return (SM.as_img(svg, f"Shot map: {row['name']}, {row['season_label']}")
-            + SM.legend_html(SC.CELL_FT, n_att, n_goals, source=SC.SOURCE, note=note))
+            + SM.legend_html(SC.CELL_FT, t["shots"], t["goals"], source=SC.SOURCE))
+
+
+def panel_totals(row):
+    """The shot panel's numbers from the same NHL play-by-play squares the map draws (so the two always agree):
+    attempts, goals, and attempts from the attacking half (a square's half = the half holding its center, as on the
+    map). None if the map files aren't there (the panel then shows the card table's counts)."""
+    if shot_cells is None:
+        return None
+    pid, season = int(row["playerId"]), int(row["season"])
+    cells, goals = squares(shot_cells, pid, season), squares(goal_cells, pid, season)
+    attack = sum(n for gx, gy, n in cells if SC.X0 + (gx + 0.5) * SC.CELL_FT >= 0)
+    return {"shots": sum(c[2] for c in cells), "goals": sum(c[2] for c in goals), "attack": attack}
 
 
 def league_map():
@@ -230,7 +239,7 @@ def extras(row):
     """The in-progress season's notes and minutes line for a card (empty for finished seasons)."""
     if not in_progress(row["season"]):
         return {}
-    return {"season_note": f"Season in progress: {live['team_games']} of {live['games_in_season']} team games. "
+    return {"season_note": f"Season in progress, through {short_date(live['through'])}. "
                            f"Small samples; numbers will move.",
             "min_ev_toi": live["min_ev_toi"], "clutch_note": live["clutch_note"]}
 
@@ -249,7 +258,8 @@ else:
             st.info("That's the same player and season on both sides. Pick a different player or season to compare.")
             b = None
     if b is None:
-        st.html(CH.card_html(a, season_text(a), photo_url(a), map_html=map_html(a), **extras(a)))
+        st.html(CH.card_html(a, season_text(a), photo_url(a), map_html=map_html(a), shot_totals=panel_totals(a),
+                             **extras(a)))
     else:
         ea, eb = extras(a), extras(b)
         st.html(CH.compare_html(

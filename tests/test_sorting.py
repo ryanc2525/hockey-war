@@ -85,3 +85,24 @@ def test_every_range_cell_reads_like_50_40_60():
             lo = txt.str.extract(r"\((\d+)-")[0].astype(int)
             hi = txt.str.extract(r"-(\d+)\)")[0].astype(int)
             assert (lo <= hi).all()
+
+
+def test_no_projection_shows_a_dash():
+    """Polish pass: a skater with no projection shows "–" in the Proj columns (not None), and the number stays empty."""
+    d = pd.DataFrame({"season_p": [50.2, np.nan], "season_p_p10": [40.0, np.nan], "season_p_p90": [60.4, np.nan]})
+    txt = proj_text(d, "season_p")
+    assert list(txt) == ["50 (40-60)", "–"]
+    sty = shown_as(pd.DataFrame({"Proj P": d["season_p"]}), {"Proj P": txt})
+    assert "–" in sty.to_html() and sty.data["Proj P"].isna().tolist() == [False, True]
+
+
+def test_tables_show_a_dash_for_empty_cells():
+    """Streamlit draws an empty number cell as "None" (Styler text and na_rep are ignored there, checked in the
+    browser); the tables pass placeholder="–" instead, so the number columns still sort by number."""
+    from test_app_pages import run_page
+    at = run_page("app_pages/forecast.py")
+    roster = [d for d in at.dataframe if "Proj P" in getattr(d.value, "columns", []) and "Pos" in d.value.columns]
+    goalies = [d for d in at.dataframe if "SV%" in getattr(d.value, "columns", [])]
+    assert roster and goalies
+    for d in roster + goalies:
+        assert d.proto.placeholder == "–"

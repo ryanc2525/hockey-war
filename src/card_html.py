@@ -195,26 +195,34 @@ def header_html(player, season_label, photo, min_ev_toi=MIN_EV_TOI, season_note=
             + '</div></div>')
 
 
-def shot_panel_parts(player):
-    """The shot panel's numbers as draw_card shows them: unblocked shots, goals, shooting %, offensive-zone shots."""
-    shots = player.get("unblocked_shots", float("nan"))
-    goals = player.get("unblocked_goals", float("nan"))
-    shots = 0 if _isnan(shots) else shots
-    goals = 0 if _isnan(goals) else goals
-    oz = player.get("oz_shots", 0)
-    oz = 0 if _isnan(oz) else int(oz)
+def shot_panel_parts(player, totals=None):
+    """The shot panel's numbers. totals = {"shots", "goals", "attack"} from the NHL play-by-play squares the map draws
+    (the Almanac passes them, so the panel and the map always agree): unblocked attempts, goals, goals per attempt,
+    and attempts from the attacking half. Without totals: the card table's MoneyPuck counts, as draw_card shows them
+    (unblocked shots, goals, shooting %, offensive-zone shots)."""
+    if totals is not None:
+        shots, goals, attack = int(totals["shots"]), int(totals["goals"]), int(totals["attack"])
+        side = ("Attacking half", f"Attacking half: {attack} of {shots} attempts")
+    else:
+        shots = player.get("unblocked_shots", float("nan"))
+        goals = player.get("unblocked_goals", float("nan"))
+        shots = 0 if _isnan(shots) else shots
+        goals = 0 if _isnan(goals) else goals
+        oz = player.get("oz_shots", 0)
+        oz = 0 if _isnan(oz) else int(oz)
+        side = ("Offensive zone shots", f"Offensive zone: {oz} of {shots:.0f} shots")
     return {"shots": f"{shots:.0f}", "goals": f"{goals:.0f}", "pct": f"{goals / shots:.1%}" if shots else DASH,
-            "oz": f"Offensive zone: {oz} of {shots:.0f} shots",
+            "oz": side[1], "oz_label": side[0],
             "small": f"Small sample: under {SMALL_SHOT_SAMPLE} unblocked shots" if shots < SMALL_SHOT_SAMPLE else None}
 
 
-def shot_panel_html(player, map_html):
-    p = shot_panel_parts(player)
+def shot_panel_html(player, map_html, totals=None):
+    p = shot_panel_parts(player, totals)
     nums = (f'<div class="hc-shotnums">'
             f'<div>{tip("Unblocked shots")}<b>{esc(p["shots"])}</b></div>'
             f'<div>{tip("Goals", "Goals scored (all situations)")}<b>{esc(p["goals"])}</b></div>'
-            f'<div>{tip("Shooting %")}<b>{esc(p["pct"])}</b></div></div>'
-            f'<div class="hc-shotnote">{tip("Offensive zone shots", cls="hc-plain")}: {esc(p["oz"].split(": ", 1)[1])}'
+            f'<div>{tip("Goals per unblocked attempt")}<b>{esc(p["pct"])}</b></div></div>'
+            f'<div class="hc-shotnote">{tip(p["oz_label"], cls="hc-plain")}: {esc(p["oz"].split(": ", 1)[1])}'
             + (f' &middot; {esc(p["small"])}' if p["small"] else "") + '</div>')
     return (f'<div class="hc-head">{tip("Shot map", cls="hc-plain")} (ALL SITUATIONS, UNBLOCKED ATTEMPTS)</div>'
             f'{nums}{map_html}')
@@ -224,13 +232,14 @@ FOOTER = (" vs. qualified players at the same position. Red = better, blue = wor
           "rating). Data: MoneyPuck.com, NHL EDGE, NHL play-by-play.")
 
 
-def card_html(player, season_label, photo, map_html="", min_ev_toi=MIN_EV_TOI, season_note=None, clutch_note=None):
+def card_html(player, season_label, photo, map_html="", min_ev_toi=MIN_EV_TOI, season_note=None, clutch_note=None,
+              shot_totals=None):
     """The whole card: one HTML string (with its own CSS) for st.html."""
     faint = not bool(player["qualified"])
     secs = card_rows(player, clutch_note)
     by = {s["title"].split(" (")[0]: s for s in secs}
     right = "".join(section_html(by[t], faint) for t in ["Value", "Scoring", "Playmaking", "Defense", "Stuff"])
-    left = (shot_panel_html(player, map_html)
+    left = (shot_panel_html(player, map_html, shot_totals)
             + "".join(section_html(by[t], faint) for t in ["Skating and shot", "Clutch"]))
     pct_help = PH.help_for("Percentile", "card")
     return (f'<style>{CSS}</style><div class="hc{" hc-faint" if faint else ""}">'
@@ -294,10 +303,12 @@ CSS = """
 UP = "\u25b2"                                             # the small triangle on the better percentile
 COMPARE_FOOT = (f"{UP} and bold = the higher percentile (better), as shown in whole numbers; equal percentiles get no "
                 f"mark, and gray rows (style or team context) are never marked. Each player is compared with "
-                f"qualified players at his own position in his own season. Data: MoneyPuck.com, NHL EDGE.")
+                f"qualified players at his own position in his own season, so when the seasons differ the mark also "
+                f"needs the better value itself (a higher percentile in a different season isn't enough). Data: "
+                f"MoneyPuck.com, NHL EDGE.")
 
 
-def marker(a_pct_text, b_pct_text, direction):
+def marker(a_pct_text, b_pct_text, direction, a_value=None, b_value=None):
     """'a', 'b' or None. The higher percentile wins, compared as shown (whole numbers), so a tie after rounding gets
     no mark. Percentiles already point the same way for every rated row: player_card.percentile_in turns
     lower-is-better rows around (a lower value gets a higher percentile), so "higher percentile = better" holds for
@@ -305,7 +316,16 @@ def marker(a_pct_text, b_pct_text, direction):
     if direction not in ("high", "low") or not a_pct_text or not b_pct_text:
         return None
     a, b = int(a_pct_text), int(b_pct_text)
-    return None if a == b else ("a" if a > b else "b")
+    if a == b:
+        return None
+    win = "a" if a > b else "b"
+    if a_value is not None and b_value is not None:          # different seasons: the raw value must agree too
+        if _isnan(a_value) or _isnan(b_value) or a_value == b_value:
+            return None
+        a_better = a_value > b_value if direction == "high" else a_value < b_value
+        if a_better != (win == "a"):
+            return None
+    return win
 
 
 def _cmp_cell(row, win, faint):
@@ -344,7 +364,8 @@ def compare_html(a, b, a_season, b_season, a_photo, b_photo, notes=(), min_ev_to
                     body.append(f'<div class="hc-note">{esc(p["name"])}, {esc(p["season_label"])}: {esc(note)}</div>')
         for x, y in zip(sa["rows"], sb["rows"]):
             direction = "era" if "era" in (x["direction"], y["direction"]) else x["direction"]
-            win = marker(x["pct_text"], y["pct_text"], direction)
+            raw = (x["value"], y["value"]) if a["season"] != b["season"] else (None, None)
+            win = marker(x["pct_text"], y["pct_text"], direction, *raw)
             extra = f' <span class="hc-suffix">{esc(x["suffix"] or y["suffix"])}</span>' if (x["suffix"] or y["suffix"]) else ""
             small = f'<div class="hc-small">{esc(x["small_note"])}</div>' if x["small_note"] else ""
             body.append(f'<div class="cmp-row" data-col="{esc(x["col"])}" data-a="{esc(x["value_text"])}" '
@@ -355,8 +376,10 @@ def compare_html(a, b, a_season, b_season, a_photo, b_photo, notes=(), min_ev_to
     note_html = "".join(f'<div class="cmp-note">{esc(n)}</div>' for n in notes)
     pct_help = PH.help_for("Percentile", "card")
     return (f'<style>{CSS}{COMPARE_CSS}</style><div class="hc cmp">'
-            f'<div class="cmp-top"><div class="cmp-vs">vs.</div>'
-            f'{_cmp_player(a, a_season, a_photo, min_ev_toi[0])}{_cmp_player(b, b_season, b_photo, min_ev_toi[1])}</div>'
+            f'<div class="cmp-top"><div></div>'
+            f'{_cmp_player(a, a_season, a_photo, min_ev_toi[0])}'
+            f'<div class="cmp-b"><div class="cmp-vs">vs.</div>{_cmp_player(b, b_season, b_photo, min_ev_toi[1])}</div>'
+            f'</div>'
             f'{note_html}<div class="cmp-body">{"".join(body)}</div>'
             f'<div class="hc-foot">{tip("Percentiles", pct_help, cls="hc-plain")}: {esc(COMPARE_FOOT)}</div></div>')
 
@@ -365,7 +388,8 @@ COMPARE_CSS = """
 .cmp-top, .cmp-row {display:grid; grid-template-columns:minmax(0,24%) minmax(0,1fr) minmax(0,1fr); gap:10px 28px;
                     align-items:center;}
 .cmp-top {align-items:start; padding-bottom:14px; border-bottom:1px solid #e6e5e1;}
-.cmp-vs {font-size:1.1rem; color:#8f8e88; font-weight:700; align-self:center; text-align:right;}
+.cmp-b {position:relative;}
+.cmp-vs {position:absolute; left:-26px; top:26px; font-size:1rem; color:#8f8e88; font-weight:700;}
 .cmp-player {display:flex; gap:14px; align-items:flex-start; min-width:0;}
 .cmp-name {font-size:1.35rem; font-weight:700; line-height:1.15;}
 .cmp-war {margin-top:4px; color:#52514e; font-size:0.88rem;}
@@ -377,6 +401,7 @@ COMPARE_CSS = """
 .cmp-val b {color:#0b0b0b;}
 .cmp-up {color:#e34948; font-size:0.7rem;}
 .cmp-note {color:#52514e; font-size:0.85rem; margin-top:8px;}
-@media (max-width:900px) {.cmp-top, .cmp-row {grid-template-columns:1fr 1fr;} .cmp-vs {display:none;}
+@media (max-width:900px) {.cmp-top, .cmp-row {grid-template-columns:1fr 1fr;} .cmp-top > div:first-child {display:none;}
+  .cmp-vs {left:-22px; font-size:0.85rem;}
   .cmp-row .hc-label {grid-column:1 / -1;} .cmp-player {flex-direction:column;}}
 """

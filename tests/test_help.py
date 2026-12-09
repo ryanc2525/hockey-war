@@ -38,8 +38,8 @@ def assert_every_table_has_help(at):
 def test_card_and_compare_labels_have_help():
     labels = [lab for _, rows in PC.SECTIONS for _, lab, _, _ in rows]
     labels += [lab for col, lab, _ in PC.EDGE_ROWS if col not in PC.HIDDEN_ROWS]
-    labels += ["WAR", "GP", "G", "A", "P", "TOI/GP", "Percentile", "Unblocked shots", "Shooting %",
-               "Offensive zone shots", "Shot map"]
+    labels += ["WAR", "GP", "G", "A", "P", "TOI/GP", "Percentile", "Unblocked shots",
+               "Goals per unblocked attempt", "Attacking half", "Offensive zone shots", "Shot map"]
     missing = [lab for lab in labels if not H.help_for(lab, "card")]
     assert not missing
 

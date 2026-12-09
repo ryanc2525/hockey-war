@@ -19,6 +19,7 @@ Contents:
 11. What isn't finished
 12. Ryan's next steps
 13. Learn it later
+14. Polish pass (Ryan's 7 requests, after the reviews)
 
 ## 0. Start check and Ryan's amendments
 
@@ -464,8 +465,8 @@ stopped the preview server during a pause; it was restarted afterwards.) Finding
 | On mobile, Value came after the shot map | Fixed: under 900 px the rated column comes first (screenshot `/tmp/run2_shots/step8/fixes/m/card_value_first.png`) |
 | The size key's red square looked like a seventh color | Fixed: an outlined white square |
 | README: colors list missed "light red for 2"; "GP beside every rate stat"; Franchise "local for now" | Fixed |
-| "Season in progress: 30 of 84 team games" next to GP 32 | **Not changed.** The note's wording is the old card's (the plan kept it exactly) and its number comes from the Almanac's in-progress file, which this run doesn't rewrite; noted for Ryan |
-| "Shooting %" is goals per unblocked shot, not the NHL's shots-on-goal version | **Not changed.** It's the old card's label, checked by the equality test; the hover explains it. Worth renaming in a later card change |
+| "Season in progress: 30 of 84 team games" next to GP 32 | Changed later, in the polish pass (section 14). At first **not changed**: The note's wording is the old card's (the plan kept it exactly) and its number comes from the Almanac's in-progress file, which this run doesn't rewrite; noted for Ryan |
+| "Shooting %" is goals per unblocked shot, not the NHL's shots-on-goal version | Renamed later, in the polish pass (section 14). At first **not changed**: It's the old card's label, checked by the equality test; the hover explains it. Worth renaming in a later card change |
 | Faint dots hard to read; Compare bars small at 375 px; mixed-case "Shot map" header; Clutch note wording; ▲ on 29% vs 29% (percentiles 76 vs 75); leaderboard one decimal vs roster whole numbers; a center-ice goal dot half outside the border | **Not changed** (polish, logged for later). The ▲ follows the percentiles (76 vs 75), as Ryan's rule says |
 
 ## 9. Decisions made without Ryan
@@ -484,7 +485,7 @@ Every choice the run made on its own, with the options and the reason. (Each ste
 | 8 | Shot squares 3 ft | 2.5 ft | The NHL records whole feet: 3 ft squares hold the same 9 spots each, 2.5 ft squares stripe; sizes were close |
 | 9 | Fixed color bins (1, 2, 3-4, 5-7, 8-11, 12+), amber only at 12+ | per-player scaling; a blur | One scale means one meaning for every player; amber is about 1 square in 2,500 |
 | 10 | League map before a player is picked, default the latest full season | the in-progress season | A full season shows the familiar pattern; the in-progress choice adds a note |
-| 11 | Map totals can differ from the card's MoneyPuck totals; a note says so | force them equal | They are different sources (amendment 1); the note shows only when they differ |
+| 11 | Map totals can differ from the card's MoneyPuck totals; a note says so (replaced in the polish pass, section 14: the panel now uses the map's own totals) | force them equal | They are different sources (amendment 1); the note shows only when they differ |
 | 12 | Compare marks whole-number percentiles (what's shown) | raw percentiles | A mark on "88 vs 88" would look like a bug |
 | 13 | GSAx on shots a goalie faced (goalie in net, no penalty shots, no empty net) | every unblocked attempt | Empty-net goals aren't the goalie's; penalty shots were never in notebook 34's model |
 | 14 | One league scale factor k = goals / xG | none; per-team factors | Ryan's rule; it removes the drift notebook 34 found (newer seasons log more close attempts) |
@@ -600,3 +601,62 @@ answering out loud before looking at the code.
     - Why did "50 (40-60)" sort wrongly before, and how does a Styler fix it?
     - Why sort by points so far first and projected points second?
     - How do you test a sort order that Streamlit applies in the browser?
+
+## 14. Polish pass (Ryan's 7 requests, after the reviews)
+
+Ryan asked for seven changes before the merge, with the same rules as the run. All seven are done.
+
+1. **Compare marker across seasons.** When the two seasons differ, the ▲ and bold go to the higher whole-number
+   percentile only if that player also has the better raw value, using the row's direction (higher is better, or
+   lower is better). Equal raw values get no mark. Same-season compares are unchanged (tested row by row for
+   McDavid vs Draisaitl 2025-26). `card_html.marker(..., a_value=None, b_value=None)`: the new arguments are used
+   only when the seasons differ. The footer adds: "when the seasons differ the mark also needs the better value
+   itself (a higher percentile in a different season isn't enough)". **The case Ryan named:** Matthew Schaefer
+   2026-27 vs Moritz Seider 2021-22, top shot speed: 95.8 mph at the 89th percentile vs 97.8 mph at the 82nd. Before,
+   Schaefer got the mark; now neither does (tested). The same rule also removes the marks on Defensive WAR (-0.16 at
+   the 21st vs -0.20 at the 33rd). There is also a Reid Schaefer (NSH, forward); the test picks Matthew by playerId.
+2. **Shot panel from the play-by-play.** The card's Unblocked shots, Goals and the goals rate are now the totals
+   of the same NHL play-by-play squares the map draws (`almanac.panel_totals`, passed as
+   `card_html(..., shot_totals=...)`), so the panel, the map and its legend always agree. The note "The totals
+   above the map use MoneyPuck's count, which can differ by a shot or two" is gone. The panel's second line was
+   "Offensive zone: 89 of 90 shots" (MoneyPuck's count). Its denominator is now the play-by-play total, and
+   offensive-zone counts can't be read exactly from 3 ft squares (the blue line at 25 ft falls inside a square), so
+   the line is now **"Attacking half: 424 of 425 attempts"**, counted with the map's own rule (a square belongs to
+   the half holding its center). It always equals the total minus the small map's count. The small-sample note
+   uses the play-by-play total too. Without the square files (they're tracked, so this shouldn't happen), the panel
+   falls back to the card table's counts, as before. **The equality test's documented exception**
+   (tests/test_card_html.py docstring): exactly the panel's tokens (attempts, goals, the rate, the attacking-half
+   line, the small-sample note) are taken out of both the old card's and the HTML card's number lists. The HTML
+   panel is then checked against the play-by-play totals. Every other number on all 1,052 cards is checked as
+   before. The Almanac page test also checks that the panel equals the map legend, and that the MoneyPuck note is
+   gone.
+3. **"Shooting %" renamed to "Goals per unblocked attempt"**, with new hover text: "Goals / unblocked shot attempts
+   (shots on goal + misses + goals). The NHL's shooting % divides by shots on goal only, so it reads higher." The
+   old card (`player_card.draw_card`, used by the notebooks) keeps its own label; it's not part of the site.
+4. **In-progress note:** "Season in progress: 30 of 84 team games." is now "Season in progress, through Dec 7.
+   Small samples; numbers will move." (`almanac.extras`; the equality test builds the same note).
+5. **"vs." between the two players** in the Compare header, just left of the second player (it was at the far
+   left, and hidden on mobile). It shows on mobile too, smaller. Tested: the order in the HTML is player A, "vs.",
+   player B.
+6. **Dashes for no projection.** Streamlit draws an empty number cell as "None" and ignores a Styler's text there.
+   I checked this in the browser on a scratch page: per-cell text, `na_rep` and a column format all still showed
+   "None". Streamlit 1.64's `st.dataframe(placeholder=...)` is the setting for empty cells. The roster, the
+   leaderboard and both goalie tables now pass `placeholder="–"`, so the columns stay numbers and still sort by
+   number. Checked in the browser: Detroit's players with no projection (Lagesson, Shine, Bryson, ...) show "–" in
+   Proj G/A/P, and goalies who haven't played show "–" in SV%, GAA and GSAx. `proj_text` also returns "–" for them.
+   Tests: the tables carry the placeholder, and `proj_text` gives "–". The scratch launcher entry was taken back
+   out of `.claude/launch.json` (ignored by git).
+7. **Less space above the titles.** app.py sets the main block's top padding to 3.5rem on every page (Streamlit's
+   default is about 6rem): the Almanac title moved from about 175 px to about 100 px from the top at 1440 x 900,
+   with the same 1 rem gap below the top menu.
+
+**Screenshots** (1440 x 900, plus `_full` copies), `/tmp/run2_shots/polish/`:
+- `mcdavid_2025-26.png` (panel 425 attempts, 48 goals, 11.3% "Goals per unblocked attempt", "Attacking half: 424 of
+  425 attempts", title higher);
+- `schaefer_2026-27_vs_seider_2021-22.png` and `schaefer_vs_seider_lower.png` (vs. between the players; top shot
+  speed and Defensive WAR unmarked);
+- `team_det.png`, `team_det_tall.png`, `team_det_goalies.png` (the Team view; "–" for the goalies with no games).
+
+**Tests**: 6 new (marker with raw values; the Schaefer vs Seider case; same-season unchanged; "vs." placement;
+the dash placeholder; `proj_text`'s dash) plus the page check in the card test. The equality test was changed only
+by the documented exception above.

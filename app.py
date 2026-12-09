@@ -28,4 +28,6 @@ pages = [
     st.Page("app_pages/forecast.py", title="Forecast"),
     st.Page("app_pages/franchise.py", title="Franchise"),
 ]
+# Every page: less empty space between the top menu and the page title (Streamlit's default is about 6rem).
+st.html("<style>[data-testid='stMainBlockContainer'] {padding-top:3.5rem;}</style>")
 st.navigation(pages, position="top").run()     # a menu across the top; runs the page that's open

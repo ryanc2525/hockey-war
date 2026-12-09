@@ -8,7 +8,14 @@ saved) and every piece of text on it is read back:
   2. row by row: each rated row's value text and percentile on the old card equal the HTML row's (matched by
      the row's label, not by position).
 Then the Almanac page itself shows the card for 10 varied player-seasons (AppTest).
+
+ONE DOCUMENTED EXCEPTION (Ryan's polish pass, RUN_LOG_2.md): the shot panel's numbers (unblocked attempts, goals,
+goals per attempt, the attacking-half line and the small-sample note) now come from the NHL play-by-play squares the
+map draws (app_data/shot_cells.csv, goal_cells.csv), as the Almanac passes them, so the panel always agrees with the
+map. The old card's panel used MoneyPuck's counts. Exactly those panel tokens are taken out of both multisets, and
+the HTML panel is checked against the play-by-play totals instead; every other number is checked as before.
 """
+import functools
 import json
 import re
 from collections import Counter
@@ -71,8 +78,7 @@ def _args(row, live):
     if int(row["season"]) == live["season"]:
         d = pd.Timestamp(live["through"])
         text = f"{row['season_label']} (in progress, through {d:%b} {d.day})"
-        extra = {"season_note": f"Season in progress: {live['team_games']} of {live['games_in_season']} team games. "
-                                f"Small samples; numbers will move.",
+        extra = {"season_note": f"Season in progress, through {d:%b} {d.day}. Small samples; numbers will move.",
                  "min_ev_toi": live["min_ev_toi"], "clutch_note": live["clutch_note"]}
         return text, extra
     return row["season_label"], {}
@@ -104,15 +110,45 @@ def _old_rows(texts):
     return rows
 
 
+@functools.lru_cache(maxsize=1)
+def _cells():
+    import shot_cells as SC
+    cells, goals, _ = SC.read_cells(APP_DATA)
+    return (cells.groupby(["playerId", "season"]), goals.groupby(["playerId", "season"]))
+
+
+def pbp_totals(row):
+    """The panel's numbers as the Almanac computes them (almanac.panel_totals): from the play-by-play squares."""
+    import shot_cells as SC
+    cells, goals = _cells()
+    key = (int(row["playerId"]), int(row["season"]))
+    c = cells.get_group(key) if key in cells.groups else None
+    g = goals.get_group(key) if key in goals.groups else None
+    shots = 0 if c is None else int(c["attempts"].sum())
+    attack = 0 if c is None else int(c.loc[SC.X0 + (c["gx"] + 0.5) * SC.CELL_FT >= 0, "attempts"].sum())
+    return {"shots": shots, "goals": 0 if g is None else int(g["goals"].sum()), "attack": attack}
+
+
+def _panel_tokens(parts):
+    return Counter(t for k in ["shots", "goals", "pct", "oz", "small"] if parts[k] for t in TOKEN.findall(parts[k]))
+
+
 def _check(row, grid, live):
     texts = _old_card(row, grid, live)
     text, extra = _args(row, live)
-    h = CH.card_html(row, text, "https://example.com/p.png", map_html="", **extra)
+    totals = pbp_totals(row)
+    h = CH.card_html(row, text, "https://example.com/p.png", map_html="", shot_totals=totals, **extra)
     shown = visible_text(h)
-    old_tokens = Counter(t for _, s, _ in texts for t in TOKEN.findall(s))
-    new_tokens = Counter(TOKEN.findall(shown))
+    old_tokens = Counter(t for _, s, _ in texts for t in TOKEN.findall(s)) - _panel_tokens(CH.shot_panel_parts(row))
+    new_parts = CH.shot_panel_parts(row, totals)
+    new_tokens = Counter(TOKEN.findall(shown)) - _panel_tokens(new_parts)
     missing = old_tokens - new_tokens
     assert not missing, f"{row['name']} {row['season_label']}: numbers missing from the HTML card: {dict(missing)}"
+    # the documented exception: the panel shows the play-by-play totals (the map's own)
+    nums = re.search(r'class="hc-shotnums">(.*?)</div></div>', h).group(1)
+    shown_nums = re.findall(r"<b>([^<]+)</b>", nums)
+    pct = f"{totals['goals'] / totals['shots']:.1%}" if totals["shots"] else CH.DASH
+    assert shown_nums == [str(totals["shots"]), str(totals["goals"]), pct], (row["name"], shown_nums, totals)
     new_rows = {m.group(1): (m.group(2), m.group(3) or None)
                 for m in re.finditer(r'data-col="([^"]+)" data-value="([^"]*)" data-pct="([^"]*)"', h)}
     labels = {col: lab for _, rows in PC.SECTIONS for col, lab, _, _ in rows}
@@ -197,6 +233,14 @@ def test_almanac_page_shows_the_card(query, season, what):
     body = cards[0].proto.body
     assert 'data-col="war"' in body and "sm-svg" in body
     assert season in body
+    # polish pass: the panel's numbers are the map's own totals (the legend), and no "MoneyPuck's count" note
+    nums = re.findall(r"<b>([^<]+)</b>", re.search(r'class="hc-shotnums">(.*?)</div></div>', body).group(1))
+    legend = re.search(r"This map: ([\d,]+) unblocked attempts? and ([\d,]+) goals?", body)
+    assert nums[:2] == [legend.group(1), legend.group(2)], (what, nums, legend.group(0))
+    assert "Goals per unblocked attempt" in body and "Shooting %" not in body
+    assert "MoneyPuck's count" not in body
+    if season == "2026-27":                                             # the in-progress season
+        assert re.search(r"Season in progress, through [A-Z][a-z]{2} \d+\.", body) and "team games" not in body
 
 
 def test_the_check_catches_a_wrong_number(tables, monkeypatch):
