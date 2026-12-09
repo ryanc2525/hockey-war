@@ -213,7 +213,7 @@ Every weekly entry gave a win chance for every game still to come. Notebook 36 r
 | Entry | Games since | **Weekly forecast** | Preseason ratings, same rosters | Pace (points % so far) | Home ice only |
 |---|---|---|---|---|---|
 | Nov 10 | 193 | **0.689** (0.652 to 0.726) | 0.688 | 0.722 | 0.706 |
-| Nov 15 | 155 | **0.682** (0.641 to 0.726) | 0.678 | 0.724 | 0.700 |
+| Nov 15 | 155 | **0.682** (0.641 to 0.726) | 0.678 | 0.723 | 0.700 |
 | Nov 30 | 50 | **0.592** (0.526 to 0.667) | 0.628 | 0.613 | 0.703 |
 
 The forecast clearly beats home ice only (Nov 30) and pace (Nov 15), with paired bootstrap intervals that leave out 0. Against its own preseason version there's no clear difference yet: with 2 to 14 games per team the intervals are wide. The Latest forecast page shows this report card ("How accurate has this been?"), and it's rerun every week.

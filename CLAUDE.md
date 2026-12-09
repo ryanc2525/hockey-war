@@ -268,7 +268,8 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   ACCENTED NHL spelling with its accented letters deleted or folded; real name differences (Mitch/Mitchell) stay.
   Applied at load time in almanac.py (load_cards), forecast.py (+ private profiles, local), franchise.py
   (Progression). player_card.export_app_table(names=None) is add-only; almanac_season.export_season passes names.csv,
-  so notebook 35 writes NHL spellings into new rows. Allowlist: str.isalpha letters + space - ' . ( ). Refresh with
+  so notebook 35 writes NHL spellings into new rows. Search lists (Almanac, local Forecast) add
+  PN.search_alias, the plain-letter spelling, so "Stutzle" still finds "Tim Stützle". Allowlist: str.isalpha letters + space - ' . ( ). Refresh with
   PN.export_names(PH.page_players("app_data"), PN.profile_dirs(ROOT), "app_data/names.csv") when new players appear.
 - src/grading.py + notebook 36 (forecast grading, weekly after notebook 29): per entry with an update cache, rebuilds
   the per-game chances with BX.win_probabilities (entry seed, n_sims, trades, sit-outs) and ASSERTS the replay gives

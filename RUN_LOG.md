@@ -87,7 +87,7 @@ that moves a simulator number by even the last decimal fails `test_private_bitfo
 **Results**
 
 - Public and private tests: 69 passed in about 100 seconds (the four update-cache rebuilds take most of it).
-  At the end of the run, with steps 2 to 4 and the review fixes: 111 passed (all tiers; see section 7).
+  At the end of the run, with steps 2 to 4 and both reviews' fixes: 113 passed (all tiers; see section 7).
 - Local tier: the public tests on a `git archive` copy with no private data: passed (about 9 seconds).
 - Fresh virtual environment (the live site's situation): `/tmp/run1-venv`, made with the hockey Python
   (3.12.15) and only `requirements.txt` plus pytest, from PyPI. Run on a `git archive HEAD` copy in
@@ -306,7 +306,7 @@ been played. Is the forecast any good, and is it better than simple guesses?
 | Entry | Games | Forecast log loss | Preseason | Pace | Home ice only |
 |---|---|---|---|---|---|
 | Nov 10 | 193 | 0.689 (0.652 to 0.726) | 0.688 | 0.722 | 0.706 |
-| Nov 15 | 155 | 0.682 (0.641 to 0.726) | 0.678 | 0.724 | 0.700 |
+| Nov 15 | 155 | 0.682 (0.641 to 0.726) | 0.678 | 0.723 | 0.700 |
 | Nov 30 | 50 | 0.592 (0.526 to 0.667) | 0.628 | 0.613 | 0.703 |
 
 - The forecast is clearly better than home ice only on Nov 30 (difference 0.111, interval 0.034 to 0.178) and
@@ -473,6 +473,59 @@ is tracked.
 
 Full suite after the fixes: 111 passed (all tiers).
 
+### Review 2
+
+A second independent reviewer (another separate agent that wrote none of this code) checked the branch on Dec 8,
+2026, at commit d3a7877 (after the review 1 fixes). It changed nothing except this subsection. Scratch files are in
+`/tmp/review2/`. Notebook 33 was not rerun this time (review 1 already did, with identical numbers); instead git
+confirmed that none of its code cells changed.
+
+| Check | Result | Evidence |
+|---|---|---|
+| 1. Full test suite | PASS | `/opt/anaconda3/envs/hockey/bin/python -m pytest -q` gave `111 passed in 164.48s`: 0 failed, 0 skipped. By tier (`--co -m private` / `-m local`): 8 private, 1 local, so 102 public (review 1 had 98; the 4 new ones are the 2 export_season cases, search_alias and the Almanac "Stutzle" search). The private "published report card equals a fresh grading" test ran (it did not skip). |
+| 2. No forbidden path touched; git hygiene | PASS | `git diff --name-status main..auto-run-1`: 39 files; none under data/, app_data/forecast/ or app_data/simulator/, and none of trades, sit-outs, roster overrides or cards_2025-26. `git ls-files data/`: only data/README.md. `git rev-parse main origin/main`: both 2a25ef1 (local refs; no fetch). `git status`: clean before this edit. `find -mmin -90` on every protected path: no file changed during the review (the newest files, names.csv and the grading folders, are from the run itself, before the review started). data/grading and data/test_fixtures are ignored (.gitignore lines 49 and 48). |
+| 3. Allowlists and requirements | PASS | `/tmp/review2/check_allowlists.py`: check_public on all 5 forecast snapshots (each folder holds exactly players.csv, teams.csv, meta.json), check_public_simulator (13 files), check_public_headshots (1,894 rows), check_app_table on cards.csv (5,550 rows, against MoneyPuck's 154-column skaters header), check_public_names with the page ids (1,894 rows), read_grading on 2026-12-07 (55 rows). The grading meta.json text also has none of the raw-stat words. `git diff main..auto-run-1 -- requirements.txt`: empty. |
+| 4. Bit for bit | PASS | `pytest tests/test_private_bitforbit.py tests/test_private_update_cache.py -v`: 6 passed. `git diff --name-status main..auto-run-1 -- src/`: only almanac_season.py and player_card.py are existing files (both unchanged since review 1, which checked them); bayes_talent, grading, public_grading and public_names are new. `git diff 26696cf..auto-run-1 -- src/` touches only grading.py and public_names.py (new files on this branch). |
+| 5. Pages after a clean restart | PASS | `streamlit run app.py --server.headless true --server.port 8598`: `/`, `/forecast`, `/franchise`, `/_stcore/health` all 200. `pytest tests/test_app_pages.py -v`: 4 passed. Extra AppTests: every entry x every score of "How accurate has this been?" ran without an error, and the new paired sentence appears for Nov 10 hit rate, Nov 15 log loss and Brier, and Nov 30 team points; the Forecast search list shows "Tim Stützle  (OTT, C, NHL)  ·  Tim Stutzle". Stopped with `pkill -f "server.port 8598"` (the 8501 server kept running). |
+| 6. Notebooks 36 and 33 | PASS | Notebook 36 run fresh as a copy (`--output-dir /tmp/review2`, exit 0): every code cell's output identical to the saved one, including the run time line and the calibration picture. This also proves the new game_id merge gives the same grades. The publish cell found app_data/grading/2026-12-07 and wrote nothing. Notebook 33: comparing the 26696cf version with the branch tip (nbformat), all 17 code cells have the same source, outputs and execution counts; only markdown cell 35 changed. Same for notebook 36 (7 code cells identical; only markdown cell 11 changed). |
+| 7. Fixes after review 1 | PASS | All 14 rows checked in the files. grading.py merges on game_id only, then raises if home or away differ. search_alias is used in app_pages/almanac.py:145 and app_pages/forecast.py:94. tests/test_names.py has the 4 new tests (22 in all). CLAUDE.md:263-264 says 0.2697 and +0.0032 [+0.0016, +0.0047]. "2 to 14" is in README.md:219 and notebook 36; "7 to 22" in sections 2 and 8; `--output-dir` in section 2. Recomputed from data/grading/2026-12-07/games.csv: 85 home wins in 193 games since the Nov 10 entry (44.0%); against 54.1% that is (0.541 - 0.440) / sqrt(0.541 x 0.459 / 193) = 2.80 standard errors; against the season's 51.3% (485 games in the public results file) it is 2.0. Games per team: Nov 10 entry 10 to 14, Nov 15 8 to 11, Nov 30 2 to 4. |
+| 8. README numbers and em dashes | PARTIAL | README's notebook 33 table and Methods rows: every number found in the saved outputs. README's notebook 36 table matches summary.csv except one rounding slip (finding 1). No em dash in RUN_LOG.md, README.md, or the text and outputs of notebooks 33 and 36. |
+
+### Findings (review 2)
+
+1. **Note.** `README.md:216` and `RUN_LOG.md:309`: the Nov 15 "Pace" log loss is shown as 0.724. The real value is
+   0.72346 (app_data/grading/2026-12-07/summary.csv), so it should be 0.723. It was rounded twice: the notebook
+   prints 0.7235, and that was rounded again to 0.724. No conclusion changes.
+2. **Note.** `src/grading.py:229-236`: the postponed-game fix (merge on game_id, then check home and away) is right,
+   and the fresh notebook 36 run shows it changes no grade. But no test covers the case it was written for (same
+   id, different date) or the new "teams differ" error. A small test with a made-up played table and chances table
+   would prove both before the first real postponement.
+3. **Note.** `app_pages/latest_forecast.py:441-450`: the new sentence says the "Minus the forecast" range leaves out 0
+   for a method, but not who is ahead, and it still sits under the heading "Too few games to tell yet". For the
+   Nov 10 hit rate it names "Home ice only", where the forecast is the better one; a visitor has to read the sign in
+   the table to know that. Adding "(the forecast is better)" or "(worse)" would make it clear. No test covers this
+   new branch (the review's AppTest showed it renders without errors).
+4. **Note.** `app_pages/franchise.py:500-507`: the Franchise page's swap and replace pickers show accented names
+   without the plain-letter alias, so typing "Stutzle" there finds nothing. This is not new (the simulator bundle
+   already had NHL spellings on main) and the lists are one team's players, so it matters little; search_alias
+   could be added to its label the same way.
+
+No must-fix or should-fix problems were found: all 111 tests pass, the live numbers are unchanged bit for bit,
+every public file passes its allowlist, and every review 1 fix is really in the files.
+
+### Fixes after review 2
+
+Review 2 found nothing that had to be fixed; its four notes were handled like this:
+
+| Note | What was done |
+|---|---|
+| 1. Pace log loss on Nov 15 shown as 0.724 | Rounded once from 0.72346: 0.723 in the README, section 4 and notebook 36's reading (text only) |
+| 2. No test for the postponed-game match | The match is now its own function, `grading.match_games`, with two public tests: a game moved to a new date keeps its chance, and a missing game or different teams stop the grading |
+| 3. The page note didn't say who is ahead | It now names the method and says whether the forecast is ahead or behind (e.g. hit rate on Nov 10: "Home ice only (the forecast is ahead)") |
+| 4. Franchise pickers have no plain-letter alias | Left as is (true before the run, one team's list); listed in section 10 |
+
+Full suite after these fixes: **113 passed** (all tiers: public, private and the no-data copy), in 2 minutes 41 seconds.
+
 ## 8. Decisions made without Ryan
 
 Every choice the run made on its own, with the options and the reason. (Step-specific decisions are also in
@@ -523,6 +576,8 @@ there too; the notebooks themselves are the real record).
   changed, by design). Adding it to notebook 29 would be a small change for Ryan to decide.
 - **The Bayesian model's better ranges are not used anywhere.** Trying them in place of notebook 17's ranges would
   be a separate project.
+- **The Franchise page's swap and replace pickers have no plain-letter alias** (review 2, note 4): typing "Stutzle"
+  there finds nothing. This was already so before the run, and each list holds only one team's players.
 - **names.csv needs a refresh when new players appear** (command in section 3). A missing row only means
   MoneyPuck's spelling shows.
 - **The keep-awake workflow and CI only start after a push.** Nothing was pushed.

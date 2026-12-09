@@ -131,3 +131,30 @@ def test_published_report_card_matches_a_fresh_grading():
         a, b = new[c].to_numpy(float), old[c].to_numpy(float)
         assert np.allclose(a, b, rtol=1e-12, atol=1e-15, equal_nan=True), c
     assert meta["entries"] == out["meta"]["entries"]
+
+
+# ---------------------------------------------------------------------------
+# Matching played games to a forecast's chances (no data needed)
+# ---------------------------------------------------------------------------
+def _games():
+    played = pd.DataFrame({"game_id": [1, 2], "date": ["2026-12-01", "2026-12-20"], "home": ["DET", "BOS"],
+                           "away": ["TOR", "MTL"], "home_won": [1, 0]})
+    chances = pd.DataFrame({"game_id": [1, 2, 3], "date": ["2026-12-01", "2026-12-02", "2026-12-03"],
+                            "home": ["DET", "BOS", "NYR"], "away": ["TOR", "MTL", "NJD"], "p_forecast": [0.6, 0.5, 0.4]})
+    return played, chances
+
+
+def test_match_games_keeps_a_postponed_game():
+    import grading as G
+    played, chances = _games()                        # game 2 was postponed from Dec 2 to Dec 20
+    g = G.match_games(played, chances)
+    assert list(g["p_forecast"]) == [0.6, 0.5] and list(g["date"]) == ["2026-12-01", "2026-12-20"]
+
+
+def test_match_games_refuses_missing_or_different_games():
+    import grading as G
+    played, chances = _games()
+    with pytest.raises(ValueError, match="no forecast chance"):
+        G.match_games(played, chances[chances["game_id"] != 2])
+    with pytest.raises(ValueError, match="teams differ"):
+        G.match_games(played, chances.assign(home=["DET", "NYR", "NYR"]))
