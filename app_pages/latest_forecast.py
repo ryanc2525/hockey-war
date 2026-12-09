@@ -128,42 +128,25 @@ def photos(ids):
 
 PHOTO = {"Photo": st.column_config.ImageColumn("", width="small", help="The player's NHL photo")}
 
-# Hover descriptions, written for readers who don't follow hockey
-HELP = {
-    "Record": "Wins, regulation losses and overtime or shootout losses (W-L-OTL) in the real NHL standings right now",
-    "Pts": "Points in the real NHL standings right now",
-    "GP": "Games played",
-    "Points so far": "Points earned in the games played so far (as of the forecast date)",
-    "Projected points": "Average final points over the simulated seasons (real points so far + the simulated rest)",
-    "10th to 90th": "8 simulated seasons in 10 end between these point totals",
-    "Playoffs": "Odds this team makes the playoffs (top 3 in its division or one of 2 wild cards in its conference)",
-    "Division": "Odds this team finishes first in its division",
-    "Presidents'": "Odds this team wins the Presidents' Trophy, given to the team with the most regular-season points",
-    "Points change": "Change in projected final points since the previous weekly forecast",
-    "Playoff % change": "Change in playoff odds since the previous weekly forecast, in percentage points",
-    "Player": "Player name",
-    "Goalie": "Goalie name",
-    "Team": "The player's team",
-    "Pos": "Position: C center, L left wing, R right wing, D defenseman, G goalie",
-    "Age": "Age this season",
-    "Preseason OVR": "Overall rating before the season (higher is better), from this site's model",
-    "G": "Goals scored so far this season",
-    "A": "Assists so far this season",
-    "P": "Points so far this season (goals + assists)",
-    "So far": "Goals, assists and points so far this season (G-A-P)",
-    "Proj G": "Projected total goals at the end of the season (real so far + the simulated rest)",
-    "Proj A": "Projected total assists at the end of the season (real so far + the simulated rest)",
-    "Proj P": "Projected total points (goals + assists) at the end of the season",
-    "G range": "8 simulated seasons in 10 end between these goal totals",
-    "A range": "8 simulated seasons in 10 end between these assist totals",
-    "P range": "8 simulated seasons in 10 end between these point totals",
-}
-PPG_HELP = ("Points per game. Analysts often use points per 60 minutes of ice time instead; this is the same rate "
-            "converted to a typical game for this player. Computed as points per 60 x his minutes per game / 60, with "
-            "minutes per game from the NHL's average ice time for him (a typical rookie's minutes if he has no NHL "
-            "average yet).")
-HELP["Pts/game (preseason)"] = PPG_HELP + " Preseason: as projected before the season."
-HELP["Pts/game (updated)"] = PPG_HELP + " Updated: with this season's real goals and assists."
+
+def _phelp():
+    """src/public_help.py: the site's one help dictionary (standard library only)."""
+    _pf()                                                # puts src/ on the path
+    import public_help
+    return public_help
+
+
+def _psearch():
+    """src/public_search.py: accent-blind name matching (standard library only)."""
+    _pf()
+    import public_search
+    return public_search
+
+
+# Hover descriptions, written for readers who don't follow hockey. They live in src/public_help.py now (one shared
+# dictionary for the whole site, Autonomous Run 2); these names stay so the rest of this file reads the same.
+HELP = _phelp().HELP
+PPG_HELP = _phelp().PPG_HELP
 
 
 def column_help(df, numbers=(), one_decimal=()):
@@ -173,7 +156,9 @@ def column_help(df, numbers=(), one_decimal=()):
     for c in df.columns:
         if c == "Photo":
             continue
-        tip = HELP.get(c) or HELP.get(c.split(" (")[0])
+        tip = _phelp().help_for(c)
+        if tip is None and os.environ.get("HOCKEY_HELP_STRICT") == "1":       # the tests: every header needs help
+            raise KeyError(f"no help entry for column {c!r}")
         if c in one_decimal:
             cfg[c] = st.column_config.NumberColumn(c, help=tip, format="%.1f")
         elif c in numbers:
@@ -340,25 +325,8 @@ def _arrow(x, digits, unit=""):
 # ---------------------------------------------------------------------------
 # How accurate has this been? (notebook 36's report card)
 # ---------------------------------------------------------------------------
-ACC_HELP = {
-    "log_loss": "How surprised the method was by the real results, on average: a confident miss costs a lot, a "
-                "cautious one a little. Lower is better. Calling every game 50/50 scores 0.693.",
-    "brier": "The average squared gap between the home team's win chance and what happened (1 if the home team won, "
-             "in overtime or a shootout too, 0 if not). Lower is better. Calling every game 50/50 scores 0.250.",
-    "hit_rate": "How often the team the method gave the better chance actually won. Higher is better.",
-    "team_points_rmse": "For each team: its real standings points in the games since the entry, minus the points the "
-                        "method expected from those same games. This is the typical size of that miss over the 32 "
-                        "teams, in standings points. Lower is better.",
-}
-METHOD_HELP = {
-    "forecast": "This site's weekly forecast: each player's rating updated with his real goals and assists so far, "
-                "and each team's strength updated with its results so far.",
-    "preseason": "The same simulation with the players' preseason ratings and the preseason team strengths. The "
-                 "rosters (trades, players sitting out) and the real results so far are the entry's own.",
-    "pace": "Each team's points percentage so far, turned into a win chance for each game (the log5 formula), plus "
-            "home ice. It knows nothing about players.",
-    "home_ice": "Every team equal; only home ice counts. The simplest possible guess.",
-}
+ACC_HELP = _phelp().ACC_HELP          # moved unchanged to src/public_help.py
+METHOD_HELP = _phelp().METHOD_HELP
 COIN_FLIP_LINE = ("**What a good score looks like.** A coin flip (calling every game 50/50) scores 0.693 log loss "
                   "and 0.250 Brier. Single NHL games are close to coin flips, so even good models beat those numbers "
                   "only by a little.")
@@ -398,15 +366,13 @@ def accuracy_table(rows, metric, labels):
         "Minus the forecast": ["-" if pd.isna(d) else f"{_fmt(metric, d, True)} ({_fmt(metric, a, True)} to {_fmt(metric, b, True)})"
                                for d, a, b in zip(rows["diff"], rows["diff_lo"], rows["diff_hi"])],
     })
-    cfg = {"Method": st.column_config.TextColumn("Method", help="What each method knows is listed below the table"),
+    H = _phelp().help_for                                  # the same texts as before, now in src/public_help.py
+    cfg = {"Method": st.column_config.TextColumn("Method", help=H("Method", "grading")),
            "Score": st.column_config.TextColumn("Score", help=ACC_HELP[metric]),
-           "95% interval": st.column_config.TextColumn(
-               "95% interval", help=f"Bootstrap range: the score recomputed on 2,000 random resamples of the {unit}. "
-                                    "A wide range means there are still too few games to pin the score down."),
-           "Games": st.column_config.NumberColumn("Games", help="Real games played since the entry that this score uses"),
-           "Minus the forecast": st.column_config.TextColumn(
-               "Minus the forecast", help="This method's score minus the weekly forecast's, on the same resamples, with "
-                                          "its 95% range. If the range includes 0, the two can't be told apart yet.")}
+           "95% interval": st.column_config.TextColumn("95% interval",
+                                                       help=H("95% interval", "grading").format(unit=unit)),
+           "Games": st.column_config.NumberColumn("Games", help=H("Games", "grading")),
+           "Minus the forecast": st.column_config.TextColumn("Minus the forecast", help=H("Minus the forecast", "grading"))}
     return out, cfg
 
 
@@ -684,14 +650,18 @@ def show_players(E):
     c1, c2, c3 = st.columns([2, 2, 2])
     teams = c1.multiselect("Team", sorted(p["team"].dropna().unique()), placeholder="All teams", key="lf_teams")
     pos = c2.radio("Position", ["Skaters", "Forwards", "Defensemen", "Goalies"], horizontal=True, key="lf_pos")
-    name = c3.text_input("Search a name", key="lf_name", placeholder="e.g. Raymond")
+    name = c3.text_input("Search a name", key="lf_name", placeholder="e.g. Raymond or stutzle")
     d = p.copy()
     if teams:
         d = d[d["team"].isin(teams)]
     keep = POSITIONS["Forwards"] + POSITIONS["Defensemen"] if pos == "Skaters" else POSITIONS[pos]
     d = d[d["position"].isin(keep)]
     if name.strip():
-        d = d[d["name"].str.contains(name.strip(), case=False, regex=False)]
+        d = d[[_psearch().matches(name, n) for n in d["name"]]]      # accents and capitals don't matter
+        if d.empty:
+            st.caption(f"No player matches \u201c{name.strip()}\u201d. Try part of the last name (accents and capitals "
+                       "don't matter).")
+            return
     if pos == "Goalies":
         st.caption("Goalie projections aren't published yet.")
         d = d.sort_values(["gp", "ovr"], ascending=False)

@@ -90,8 +90,7 @@ def num(x, fmt="{:.3f}", missing="-"):
 def player_label(i):
     """How a player appears in the search list: name (team, position, NHL or prospect)."""
     r = table.loc[i]
-    import public_names as PN                        # src/ is on the path (load_forecast); "Stutzle" finds "Stützle"
-    return f"{r['name']}  ({r['team']}, {r['position']}, {r['type']})" + PN.search_alias(r["name"])
+    return f"{r['name']}  ({r['team']}, {r['position']}, {r['type']})"
 
 
 def show_player(r):
@@ -170,7 +169,8 @@ TABLE_COLUMNS = {
 
 def show_table(df, columns, height=None):
     """A sortable table (click a header to sort) with the readable headers above."""
-    st.dataframe(df[columns], column_config={c: TABLE_COLUMNS[c] for c in columns},
+    import public_help as PHELP               # src/ is on the path (load_forecast): hover text on every header
+    st.dataframe(df[columns], column_config=PHELP.with_help(columns, {c: TABLE_COLUMNS[c] for c in columns}, "ratings"),
                  hide_index=True, width="stretch", height=height or "auto")
 
 
@@ -231,13 +231,15 @@ def ratings_intro():
 
 with player_tab:
     ratings_intro()
-    choice = st.selectbox(
+    import public_search as PS               # src/ is on the path (load_forecast); "stutzle" finds "Tim Stützle"
+    choice = PS.player_search(
         "Player or prospect",
-        options=table.index,                 # the table is sorted by OVR, so the best players come first
+        options=list(table.index),           # the table is sorted by OVR, so the best players come first
         format_func=player_label,
-        index=None,
-        placeholder="Start typing a name, e.g. Seider or McKenna",
         key="forecast_player",
+        placeholder="Type part of a name, e.g. Seider or McKenna",
+        pick_label="Pick a player",
+        pick_placeholder="Or pick from the list (sorted by OVR)",
     )
     if choice is None:
         st.info("Pick an NHL player or a prospect to see his rating.")

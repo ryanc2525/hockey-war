@@ -33,6 +33,24 @@ import pandas as pd
 import streamlit as st
 
 ROOT = Path(__file__).resolve().parent.parent             # the project folder (this file is in app_pages/)
+
+
+def _metric(where, label, *args, **kw):
+    """st.metric with its hover description from the site's help dictionary (context "sim")."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.append(str(ROOT / "src"))
+    import public_help
+    return where.metric(label, *args, help=public_help.help_for(label, "sim"), **kw)
+
+def _table(where, data, column_config=None, **kw):
+    """st.dataframe with a hover description on every column header, from the site's one help dictionary
+    (src/public_help.py; simulated-season meanings, context "sim")."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.append(str(ROOT / "src"))
+    import public_help
+    cols = data.data.columns if hasattr(data, "data") and hasattr(data.data, "columns") else data.columns   # a Styler too
+    return where.dataframe(data, column_config=public_help.with_help(cols, column_config, context="sim"), **kw)
+
 if str(ROOT) not in sys.path:
     sys.path.append(str(ROOT))
 from app_pages import simulator as SIM                    # the Simulator's file checks and loaders (light imports only)
@@ -93,6 +111,7 @@ CSS = """
 if str(ROOT / "src") not in sys.path:
     sys.path.append(str(ROOT / "src"))
 from public_headshots import SILHOUETTE
+import public_search as PS                                # accent-blind player search ("stutzle" finds Stützle)
 HEADSHOTS_PATH = ROOT / "app_data" / "headshots.csv"     # public (src/public_headshots.py): NHL URL or a built-in silhouette
 
 
@@ -497,14 +516,16 @@ def lines_tab(FR, B, base, team, model_table, lineup, rkey, seed, proj_state):
         with c_icons.popover("", icon=":material/edit:", key=f"fr_ed_{slot}",
                              help="Change: swap with a dressed player or dress someone else"):
             k = f"fr_pick_{slot}"
-            st.selectbox(f"Put in {spot_name(slot)} (a dressed player swaps places)", [p for p in options(is_g, False) if p != pid],
-                         format_func=label, index=None, key=k, on_change=on_pick, args=(slot, k),
-                         placeholder="Pick a player")
+            PS.player_search("Search a player", [p for p in options(is_g, False) if p != pid], label, key=k,
+                             placeholder="Type part of a name", on_change=on_pick, args=(slot, k),
+                             pick_label=f"Put in {spot_name(slot)} (a dressed player swaps places)",
+                             pick_placeholder="Pick a player")
         with c_icons.popover("", icon=":material/close:", key=f"fr_xx_{slot}",
                              help=f"Scratch {r['name']} and pick a replacement"):
             k = f"fr_x_{slot}"
-            st.selectbox(f"Scratch {r['name']} and dress:", options(is_g, True), format_func=label, index=None, key=k,
-                         on_change=on_pick, args=(slot, k), placeholder="Pick a replacement")
+            PS.player_search("Search a player", options(is_g, True), label, key=k, placeholder="Type part of a name",
+                             on_change=on_pick, args=(slot, k), pick_label=f"Scratch {r['name']} and dress:",
+                             pick_placeholder="Pick a replacement")
 
     st.caption(NO_CHEMISTRY)
     st.markdown("<div class='fr-row'>Forwards</div>", unsafe_allow_html=True)
@@ -540,7 +561,7 @@ def lines_tab(FR, B, base, team, model_table, lineup, rkey, seed, proj_state):
             st.markdown(f"- {w}")
     extras = pool[~pool["playerId"].isin(dressed)].sort_values(["group", "ovr"], ascending=[True, False])
     st.markdown("**Scratched / available**")
-    st.dataframe(pd.DataFrame({"Player": extras["name"], "Pos": extras["position"], "Age": extras["age"].astype(int),
+    _table(st, pd.DataFrame({"Player": extras["name"], "Pos": extras["position"], "Age": extras["age"].astype(int),
                                "OVR": extras["ovr"].astype(int),
                                "Call-up": np.where(extras["status"] == CALLUP, "yes", "")}),
                  hide_index=True, width="stretch")
@@ -566,9 +587,9 @@ def lines_tab(FR, B, base, team, model_table, lineup, rkey, seed, proj_state):
     d, a, b = imp["d"], imp["a"], imp["b"]
     pa = "final_points" if "final_points" in a else "points"
     m1, m2 = st.columns(2)
-    m1.metric("Projected points", f"{b[pa]:.1f}", f"{d['points']:+.2f} (± {d['points_2se']:.2f})")
+    _metric(m1, "Projected points", f"{b[pa]:.1f}", f"{d['points']:+.2f} (± {d['points_2se']:.2f})")
     if "playoff_pct" in d:
-        m2.metric("Playoffs", f"{b['playoff_pct']:.1f}%", f"{d['playoff_pct']:+.2f} pts (± {d['playoff_pct_2se']:.2f})")
+        _metric(m2, "Playoffs", f"{b['playoff_pct']:.1f}%", f"{d['playoff_pct']:+.2f} pts (± {d['playoff_pct_2se']:.2f})")
     st.caption(f"Model lineup: {a[pa]:.1f} points" + (f", playoffs {a['playoff_pct']:.1f}%." if "playoff_pct" in a else ".")
                + " ± is twice the standard error of the season-by-season difference: changes inside it are noise.")
 
@@ -593,15 +614,15 @@ def box_dialog(split, game_id):
         g = b["goals"].rename(columns={"team": "Team", "goal_no": "#", "scorer_name": "Scorer",
                                        "assist1_name": "Assist", "assist2_name": "Assist 2"})
         st.markdown("**Goals** (the engine has no goal times, so these aren't in game order)")
-        st.dataframe(g.fillna(""), hide_index=True, width="stretch")
+        _table(st, g.fillna(""), hide_index=True, width="stretch")
     st.markdown("**Goalies**")
-    st.dataframe(b["goalies"].rename(columns={"team": "Team", "name": "Goalie", "ga": "GA", "decision": "Dec",
+    _table(st, b["goalies"].rename(columns={"team": "Team", "name": "Goalie", "ga": "GA", "decision": "Dec",
                                               "minutes": "Min"}).round({"Min": 1}),
                  hide_index=True, width="stretch")
     for t in b["skaters"]["team"].unique():
         s = b["skaters"][b["skaters"]["team"] == t]
         st.markdown(f"**{t} skaters**")
-        st.dataframe(s.drop(columns="team").rename(columns={"name": "Player", "position": "Pos", "g": "G", "a": "A",
+        _table(st, s.drop(columns="team").rename(columns={"name": "Player", "position": "Pos", "g": "G", "a": "A",
                                                             "p": "P", "minutes": "Min"}).round({"Min": 1}),
                      hide_index=True, width="stretch")
     st.caption(b["note"])
@@ -712,11 +733,11 @@ def season_tab(team, story_state, proj_state, rkey, full_season):
     gf = int(pg[(pg["team"] == team) & (pg["position"] != "G")]["g"].sum())
     ga = int(pg[(pg["opponent"] == team) & (pg["position"] != "G")]["g"].sum())
     cols = st.columns(3 if full_season else 4)       # a full season's pace equals its points, so it's left out
-    cols[0].metric("Record", f"{me['w']}-{me['l']}-{me['otl']}")
-    cols[1].metric("Points", f"{me['points']}")
+    _metric(cols[0], "Record", f"{me['w']}-{me['l']}-{me['otl']}")
+    _metric(cols[1], "Points", f"{me['points']}")
     if not full_season:
-        cols[2].metric("Pace per 84", f"{me['points'] / me['gp'] * 84:.0f}")
-    cols[-1].metric("GF-GA", f"{gf}-{ga}")
+        _metric(cols[2], "Pace per 84", f"{me['points'] / me['gp'] * 84:.0f}")
+    _metric(cols[-1], "GF-GA", f"{gf}-{ga}")
     st.caption(f"{story['season_label'].capitalize()}. GF and GA count goals players scored, so a shootout win is in "
                "the score but not in GF. Everything on this tab is added up from the box scores.")
 
@@ -750,7 +771,7 @@ def season_tab(team, story_state, proj_state, rkey, full_season):
         with tab:
             d = st_[st_["division"] == div].sort_values(["points", "w"], ascending=False).reset_index()
             cols = (["seed"] if "seed" in d else []) + ["team", "gp", "w", "l", "otl", "points"]
-            st.dataframe(d[cols].rename(columns={"seed": "Seed", "team": "Team", "gp": "GP", "w": "W", "l": "L",
+            _table(st, d[cols].rename(columns={"seed": "Seed", "team": "Team", "gp": "GP", "w": "W", "l": "L",
                                                  "otl": "OTL", "points": "PTS"}), hide_index=True, width="stretch")
     if "seed" not in divs:
         st.caption("Seeds appear only for a full season.")
@@ -761,11 +782,11 @@ def season_tab(team, story_state, proj_state, rkey, full_season):
         cols = st.columns(3)
         for c, (stat, nm) in zip(cols, [("p", "Points"), ("g", "Goals"), ("a", "Assists")]):
             top = d.sort_values([stat, "p"], ascending=False).head(10)
-            c.dataframe(pd.DataFrame({"Player": (top["name"] + (" (" + top["team"] + ")" if title == "League" else "")).to_numpy(),
+            _table(c, pd.DataFrame({"Player": (top["name"] + (" (" + top["team"] + ")" if title == "League" else "")).to_numpy(),
                                       nm[0]: top[stat].astype(int).to_numpy()}), hide_index=True, width="stretch")
     st.subheader("Goalies")
     g = gk[gk["team"] == team].sort_values("gp", ascending=False)
-    st.dataframe(g[["name", "gp", "w", "l", "otl", "gaa"]].rename(columns={"name": "Goalie", "gp": "GP", "w": "W", "l": "L",
+    _table(st, g[["name", "gp", "w", "l", "otl", "gaa"]].rename(columns={"name": "Goalie", "gp": "GP", "w": "W", "l": "L",
                                                                            "otl": "OTL", "gaa": "GAA"}).round({"GAA": 2}),
                  hide_index=True, width="stretch")
     st.caption("GAA leaves out empty-net goals and shootouts; a simulated start counts as 60 minutes.")
@@ -831,7 +852,7 @@ def progression_tab(team, story_state, rkey, rng, ikey, trade_ids, sit_out, line
         columns={"name": "Player", "position": "Pos", "age": "Age", "change": "Change", "aging_part": "Aging part",
                  "season_part": "Season part", "season_line": "Season", "flag": "Note"})
     st.markdown(f"**{team}** (its organization after the trades in effect)")
-    st.dataframe(show.style.map(color_change, subset=["Change"]).format(
+    _table(st, show.style.map(color_change, subset=["Change"]).format(
         {"Aging part": "{:+.1f}", "Season part": "{:+.1f}", "Age": "{:.0f}", "Change": lambda v: "" if pd.isna(v) else f"{int(v):+d}"}),
         hide_index=True, width="stretch")
     st.caption("Aging part: what his rating does with a season exactly at his projection (age, experience, his oldest "
@@ -842,7 +863,7 @@ def progression_tab(team, story_state, rkey, rng, ikey, trade_ids, sit_out, line
     c1, c2 = st.columns(2)
     for c, title, x in [(c1, "League risers", up), (c2, "League fallers", down)]:
         c.markdown(f"**{title}**")
-        c.dataframe(pd.DataFrame({"Player": (x["name"] + " (" + x["team"] + ")").to_numpy(), "OVR": x.apply(arrow, axis=1).to_numpy()}),
+        _table(c, pd.DataFrame({"Player": (x["name"] + " (" + x["team"] + ")").to_numpy(), "OVR": x.apply(arrow, axis=1).to_numpy()}),
                     hide_index=True, width="stretch")
     if st.button("Expected changes (10,000 seasons)", key="fr_prog_many"):
         with st.spinner("10,000 seasons of progression (about 12 seconds)..."):
@@ -854,7 +875,7 @@ def progression_tab(team, story_state, rkey, rng, ikey, trade_ids, sit_out, line
         m = m.assign(team=team_now(m.set_index("playerId")["team"], trades, trade_ids).to_numpy())
         m = m[(m["team"] == team)].sort_values("expected_exact_change", ascending=False)
         st.markdown(f"**{team}: expected change over 10,000 seasons**")
-        st.dataframe(m[["name", "position", "age", "ovr_before", "expected_change", "pct_up3", "pct_down3"]].rename(
+        _table(st, m[["name", "position", "age", "ovr_before", "expected_change", "pct_up3", "pct_down3"]].rename(
             columns={"name": "Player", "position": "Pos", "age": "Age", "ovr_before": "OVR now", "expected_change": "Expected change",
                      "pct_up3": "% +3 or more", "pct_down3": "% -3 or worse"}).round(1), hide_index=True, width="stretch")
 

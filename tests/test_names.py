@@ -189,8 +189,11 @@ def test_search_alias_keeps_plain_letter_search_working():
 
 
 def test_almanac_search_finds_stutzle_by_plain_letters():
+    """Run 1's check, made stricter in Run 2: the plain-letter alias is gone from the list; typing the plain letters
+    into the accent-blind search box finds the accented name (tests/test_search.py covers every page)."""
     from test_app_pages import run_page
     at = run_page("app_pages/almanac.py")
-    box = at.selectbox[0]
-    labels = [str(o) for o in box.options]            # AppTest gives the labels as shown
-    assert any("Tim Stützle" in l and "Tim Stutzle" in l for l in labels)
+    at.text_input(key="a_player_q").input("Stutzle").run()
+    labels = [str(o) for o in at.selectbox(key="a_player").options]
+    assert labels and all("Tim Stützle" in l for l in labels)
+    assert not any("Tim Stutzle" in l for l in labels)

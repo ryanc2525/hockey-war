@@ -32,6 +32,7 @@ from player_card import draw_card
 from compare import compare_rows, compare_notes, compare_html
 from public_headshots import SILHOUETTE                  # the built-in silhouette (no photo)
 import public_names as PN                                # NHL spellings (MoneyPuck drops accented letters)
+import public_search as PS                               # accent-blind search ("stutzle" finds Stützle)
 
 CARDS_PATH = ROOT / "app_data" / "cards.csv"
 SHOT_GRID_PATH = ROOT / "app_data" / "shot_grid.csv"        # pre-counted 5 ft cells (notebook 12)
@@ -136,16 +137,16 @@ def shot_rows(player_id, season):
 
 def pick(prefix, label):
     """Player search, then a season picker with only his seasons. Returns his card row, or None."""
-    # Show team and position (from his latest season) next to each name, so players with the same name can be told apart
-    player_id = st.selectbox(
+    # Show team and position (from his latest season) next to each name, so players with the same name can be told apart.
+    # The search ignores accents and capitals (public_search), so "stutzle" finds "Tim Stützle".
+    player_id = PS.player_search(
         label,
-        options=players.index,
-        # the plain-letter spelling after an accented name, so typing "Stutzle" still finds "Tim Stützle"
-        format_func=lambda pid: (f"{players.at[pid, 'name']}  ({players.at[pid, 'team']}, {players.at[pid, 'position']})"
-                                 + PN.search_alias(players.at[pid, "name"])),
-        index=None,
-        placeholder="Start typing a name, e.g. Seider",
+        options=list(players.index),
+        format_func=lambda pid: f"{players.at[pid, 'name']}  ({players.at[pid, 'team']}, {players.at[pid, 'position']})",
         key=f"{prefix}_player",
+        placeholder="Type part of a name, e.g. Seider or stutzle",
+        pick_label="Pick a player" if prefix == "a" else "Pick the second player",
+        pick_placeholder="Or pick from the list (sorted by total WAR)",
     )
     if player_id is None:
         return None

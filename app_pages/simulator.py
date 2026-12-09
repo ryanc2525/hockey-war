@@ -29,6 +29,24 @@ import pandas as pd
 import streamlit as st
 
 ROOT = Path(__file__).resolve().parent.parent            # the project folder (this file is in app_pages/)
+
+
+def _metric(where, label, *args, **kw):
+    """st.metric with its hover description from the site's help dictionary (context "sim")."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.append(str(ROOT / "src"))
+    import public_help
+    return where.metric(label, *args, help=public_help.help_for(label, "sim"), **kw)
+
+def _table(where, data, column_config=None, **kw):
+    """st.dataframe with a hover description on every column header, from the site's one help dictionary
+    (src/public_help.py; simulated-season meanings, context "sim")."""
+    if str(ROOT / "src") not in sys.path:
+        sys.path.append(str(ROOT / "src"))
+    import public_help
+    cols = data.data.columns if hasattr(data, "data") and hasattr(data.data, "columns") else data.columns   # a Styler too
+    return where.dataframe(data, column_config=public_help.with_help(cols, column_config, context="sim"), **kw)
+
 # Locally: the private bundle (data/, notebooks 26-27). On the live site there's no data/, so the public bundle
 # (app_data/simulator/, notebook 29's last cell: model outputs and NHL data only) is used instead.
 PRIVATE_DIR = ROOT / "data" / "simulator_2026-27"
@@ -293,7 +311,7 @@ def show_one_season(res, real_part):
     for tab, div in zip(st.tabs(divs), divs):
         with tab:
             d = t[t["division"] == div].sort_values("avg_rank")       # league rank, tiebreakers included
-            st.dataframe(d[list(cols)], column_config=cols, hide_index=True, width="stretch")
+            _table(st, d[list(cols)], column_config=cols, hide_index=True, width="stretch")
 
     sk, gk = res["skaters"], res["goalies"]
     st.subheader("League leaders")
@@ -306,7 +324,7 @@ def show_one_season(res, real_part):
         for col, (d, stat, title) in zip(st.columns(2), boards[i:i + 2]):
             top = d.head(10)
             col.markdown(f"**{title}**")
-            col.dataframe(pd.DataFrame({"Player": who(top).to_numpy(), title.split()[-1][0]: top[stat].astype(int).to_numpy()}),
+            _table(col, pd.DataFrame({"Player": who(top).to_numpy(), title.split()[-1][0]: top[stat].astype(int).to_numpy()}),
                           hide_index=True, width="stretch")
 
     st.subheader("Team stats")
@@ -320,11 +338,11 @@ def show_one_season(res, real_part):
         scols = scols + ["real_gp", "real_g", "real_a", "real_p", "sim_gp", "sim_g", "sim_a", "sim_p"]   # season first
         heads.update({"real_gp": "Real GP", "real_g": "Real G", "real_a": "Real A", "real_p": "Real P",
                       "sim_gp": "Sim GP", "sim_g": "Sim G", "sim_a": "Sim A", "sim_p": "Sim P"})
-    st.dataframe(s[scols].rename(columns=heads).astype({h: int for c, h in heads.items() if c not in ("name", "position")}),
+    _table(st, s[scols].rename(columns=heads).astype({h: int for c, h in heads.items() if c not in ("name", "position")}),
                  hide_index=True, width="stretch", height=35 * (len(s) + 1) + 3)     # every player, no scrolling
     g = gk[gk["team"] == team].sort_values("gp", ascending=False)
     gcols = {"name": "Goalie", "role": "Role", "gp": "GP", "w": "W", "l": "L", "otl": "OTL", "gaa": "GAA"}
-    st.dataframe(g[list(gcols)].rename(columns=gcols).astype({"GP": int, "W": int, "L": int, "OTL": int}).round({"GAA": 2}),
+    _table(st, g[list(gcols)].rename(columns=gcols).astype({"GP": int, "W": int, "L": int, "OTL": int}).round({"GAA": 2}),
                  hide_index=True, width="stretch")
     st.caption("A goalie's GAA leaves out empty-net goals and shootouts; each start counts as 60 minutes. No save % yet.")
 
@@ -343,7 +361,7 @@ def show_many(res, stamp, real_part):
     divs = sorted(t["division"].unique())
     for tab, div in zip(st.tabs(divs), divs):
         with tab:
-            st.dataframe(t[t["division"] == div].sort_values("points", ascending=False)[list(cols)], column_config=cols,
+            _table(st, t[t["division"] == div].sort_values("points", ascending=False)[list(cols)], column_config=cols,
                          hide_index=True, width="stretch")
 
     base = run(stamp, OPENING_NIGHT.isoformat(), (), (), res["n_sims"], res["seed"], stat_lines=False)
@@ -351,9 +369,9 @@ def show_many(res, stamp, real_part):
     team = team_picker(res, "sim_team_many")
     row, brow = t.set_index("team").loc[team], base["table"].set_index("team").loc[team]
     m1, m2, m3 = st.columns(3)
-    m1.metric("Points (average)", f"{row['points']:.1f}", f"{row['points'] - brow['points']:+.1f} vs. opening night")
-    m2.metric("Playoffs", f"{row['playoff_pct']:.1f}%", f"{row['playoff_pct'] - brow['playoff_pct']:+.1f} vs. opening night")
-    m3.metric("Range (10th to 90th)", f"{row['p10']:.0f} to {row['p90']:.0f}")
+    _metric(m1, "Points (average)", f"{row['points']:.1f}", f"{row['points'] - brow['points']:+.1f} vs. opening night")
+    _metric(m2, "Playoffs", f"{row['playoff_pct']:.1f}%", f"{row['playoff_pct'] - brow['playoff_pct']:+.1f} vs. opening night")
+    _metric(m3, "Range (10th to 90th)", f"{row['p10']:.0f} to {row['p90']:.0f}")
     st.caption("\"vs. opening night\": the opening-night baseline (no trades, nobody sitting), same seed.")
 
     sk = res["skaters"]
@@ -364,8 +382,8 @@ def show_many(res, stamp, real_part):
     note = f" Real stats before {res['start_date']} are included." if real_part else ""
     st.markdown(f"**{team}: player ranges** (average and 10th to 90th over {res['n_sims']:,} seasons)")
     team_cols = [c for c in rng_cols if c != "team"]                 # one team: no need for a Team column
-    st.dataframe(sk[sk["team"] == team].sort_values("p", ascending=False)[team_cols].rename(columns=rng_cols),
+    _table(st, sk[sk["team"] == team].sort_values("p", ascending=False)[team_cols].rename(columns=rng_cols),
                  column_config=fmt, hide_index=True, width="stretch")
     st.markdown("**League top 25 scorers** (average points)")
-    st.dataframe(sk.head(25)[list(rng_cols)].rename(columns=rng_cols), column_config=fmt, hide_index=True, width="stretch")
+    _table(st, sk.head(25)[list(rng_cols)].rename(columns=rng_cols), column_config=fmt, hide_index=True, width="stretch")
     st.caption("Fixed lineups at full health: a dressed skater plays every game, so totals run a little high." + note)
