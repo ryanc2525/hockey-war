@@ -111,6 +111,18 @@ def test_latest_forecast_page_shows_the_report_card():
     assert "How accurate has this been?" in [e.label for e in at.expander]
 
 
+def test_report_card_explains_the_coin_flip_scores():
+    published()
+    from test_app_pages import run_page
+    at = run_page("app_pages/forecast.py")
+    assert not at.exception
+    line = [m for m in at.markdown if "coin flip" in m.value]
+    assert len(line) == 1
+    assert "0.693 log loss" in line[0].value and "0.250 Brier" in line[0].value
+    assert "close to coin flips" in line[0].value
+    assert "0.693" in line[0].help and "0.250" in line[0].help
+
+
 # ---------------------------------------------------------------------------
 # Private: the published numbers are the code's numbers
 # ---------------------------------------------------------------------------

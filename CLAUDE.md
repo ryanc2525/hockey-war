@@ -271,7 +271,7 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   so notebook 35 writes NHL spellings into new rows. Search lists (Almanac, local Forecast) add
   PN.search_alias, the plain-letter spelling, so "Stutzle" still finds "Tim Stützle". Allowlist: str.isalpha letters + space - ' . ( ). Refresh with
   PN.export_names(PH.page_players("app_data"), PN.profile_dirs(ROOT), "app_data/names.csv") when new players appear.
-- src/grading.py + notebook 36 (forecast grading, weekly after notebook 29): per entry with an update cache, rebuilds
+- src/grading.py + notebook 36 (forecast grading, weekly, last in the weekly routine below): per entry with an update cache, rebuilds
   the per-game chances with BX.win_probabilities (entry seed, n_sims, trades, sit-outs) and ASSERTS the replay gives
   the entry's teams.csv points exactly; preseason rival = same call with updated=None ("Preseason ratings, with the
   entry's rosters"); pace = log5 of points % + home ice; home ice = game_probabilities(0) (54.1%). Log loss, Brier,
@@ -285,6 +285,10 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
 - scripts/keep_awake.py + .github/workflows/keep_awake.yml: Playwright (pinned 1.65.3) visits the live site every 4
   hours (cron "23 */4 * * *" + manual run) and clicks "Yes, get this app back up!" if it is asleep. Works only after
   a push; GitHub pauses schedules after 60 days without repo activity.
+- WEEKLY ROUTINE, in this order: notebook 29, then notebook 35 (Almanac 2026-27), then the names.csv refresh command
+  (PN.export_names above), then notebook 36. Then commit app_data/forecast/, app_data/simulator/,
+  app_data/headshots.csv, app_data/cards.csv and the other Almanac files (shot_grid.csv, shot_totals.csv,
+  cards_in_progress.json), app_data/names.csv and app_data/grading/.
 - Branch auto-run-1: Autonomous Run 1 (tests/CI, notebooks 33 and 36, names fix, keep-awake, docs). RUN_LOG.md is
   its plain-English record (decisions, installs, next steps, study guide).
 

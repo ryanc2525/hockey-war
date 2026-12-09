@@ -359,6 +359,12 @@ METHOD_HELP = {
             "home ice. It knows nothing about players.",
     "home_ice": "Every team equal; only home ice counts. The simplest possible guess.",
 }
+COIN_FLIP_LINE = ("**What a good score looks like.** A coin flip (calling every game 50/50) scores 0.693 log loss "
+                  "and 0.250 Brier. Single NHL games are close to coin flips, so even good models beat those numbers "
+                  "only by a little.")
+COIN_FLIP_HELP = ("In hockey the better team wins a single game only a bit more than half the time: goals are rare "
+                  "and bounces matter. So scores just under 0.693 log loss or 0.250 Brier are normal even for a good "
+                  "forecast. Compare the methods with each other, not with zero.")
 
 
 def _grading_stamp():
@@ -421,6 +427,7 @@ def show_accuracy():
                     f"against the real results through **{nice(M['results_through'])}**, next to three simpler ways "
                     "of guessing on the same games. Early in the season there are few games behind each score, so "
                     "the ranges are wide.")
+        st.markdown(COIN_FLIP_LINE, help=COIN_FLIP_HELP)
         n_by_entry = graded.groupby("entry")["n_games"].max()
         entries = list(n_by_entry.index)
         c1, c2 = st.columns([1, 2])

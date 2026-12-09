@@ -611,8 +611,15 @@ there too; the notebooks themselves are the real record).
 
    After the push, check the Actions tab on GitHub: "tests" should go green, and you can start "keep awake" once
    by hand (Run workflow) to see it work.
-5. **Every week:** notebook 29 as before, then notebook 36, then commit `app_data/forecast/`, `app_data/simulator/`
-   and `app_data/grading/`. When new players show up, refresh names.csv (section 3).
+5. **Every week, in this order:**
+   1. notebook 29 (scores, boxscores, MoneyPuck files, forecast entry, public exports);
+   2. notebook 35 (the 2026-27 Almanac cards);
+   3. the names.csv refresh command (section 3), so new players get NHL spellings;
+   4. notebook 36 (grading).
+
+   Then commit `app_data/forecast/`, `app_data/simulator/`, `app_data/headshots.csv`, `app_data/cards.csv` and the
+   other Almanac files (`app_data/shot_grid.csv`, `app_data/shot_totals.csv`, `app_data/cards_in_progress.json`),
+   `app_data/names.csv` and `app_data/grading/`.
 6. **The stash:** decide whether to keep or drop the notebook metadata changes (section 0).
 
 ## 12. Learn it later
