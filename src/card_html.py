@@ -285,3 +285,97 @@ CSS = """
          text-transform:none; box-shadow:0 2px 8px rgba(0,0,0,0.25);}
 .hc-war .hc-tip:hover::after {left:auto; right:0;}
 """ + SM.LEGEND_CSS
+
+
+# ---------------------------------------------------------------------------
+# Compare (Autonomous Run 2, step 4): two player-seasons with the card's own pieces
+# ---------------------------------------------------------------------------
+UP = "\u25b2"                                             # the small triangle on the better percentile
+COMPARE_FOOT = (f"{UP} and bold = the higher percentile (better), as shown in whole numbers; equal percentiles get no "
+                f"mark, and gray rows (style or team context) are never marked. Each player is compared with "
+                f"qualified players at his own position in his own season. Data: MoneyPuck.com, NHL EDGE.")
+
+
+def marker(a_pct_text, b_pct_text, direction):
+    """'a', 'b' or None. The higher percentile wins, compared as shown (whole numbers), so a tie after rounding gets
+    no mark. Percentiles already point the same way for every rated row: player_card.percentile_in turns
+    lower-is-better rows around (a lower value gets a higher percentile), so "higher percentile = better" holds for
+    "high" and "low" rows alike. Gray rows (style, team context, pre-2024-25 tracking) and missing values: None."""
+    if direction not in ("high", "low") or not a_pct_text or not b_pct_text:
+        return None
+    a, b = int(a_pct_text), int(b_pct_text)
+    return None if a == b else ("a" if a > b else "b")
+
+
+def _cmp_cell(row, win, faint):
+    up = f' <span class="cmp-up" aria-label="higher percentile">{UP}</span>' if win else ""
+    val = f'<b>{esc(row["value_text"])}</b>' if win else esc(row["value_text"])
+    return (f'<div class="cmp-cell{" cmp-faint" if faint else ""}"><div class="hc-bar">{dot_html(row, faint)}</div>'
+            f'<div class="hc-val cmp-val">{val}{up}</div></div>')
+
+
+def _cmp_player(player, season_label, photo, min_ev_toi):
+    h = header_parts(player, season_label, min_ev_toi)
+    stats = "".join(f'<span class="hc-stat">{tip(k)} <b>{esc(v)}</b></span>' for k, v in h["stats"])
+    return (f'<div class="cmp-player">{photo_div(photo, 72, "cmp-photo")}<div class="hc-id">'
+            f'<div class="cmp-name">{esc(player["name"])}</div>'
+            f'<div class="hc-meta">{" &middot; ".join(esc(b) for b in h["bits"])}</div>'
+            f'<div class="hc-stats">{stats}</div>'
+            f'<div class="cmp-war"><b>{esc(h["war"])}</b> {tip("WAR")} &middot; '
+            f'{tip(h["rank_pos"], PH.help_for("Rank", "card"))}</div>'
+            + (f'<div class="hc-smallsample">{esc(h["small"])}</div>' if h["small"] else "")
+            + '</div></div>')
+
+
+def compare_html(a, b, a_season, b_season, a_photo, b_photo, notes=(), min_ev_toi=(MIN_EV_TOI, MIN_EV_TOI),
+                 clutch_notes=(None, None)):
+    """Two player-seasons side by side: both photos in the header, then every rated card row with both values and
+    both percentile bars, the better percentile marked (marker). Seasons may differ. One HTML string for st.html.
+    min_ev_toi and clutch_notes: per player (the in-progress season has its own minutes line and Clutch note)."""
+    fa, fb = not bool(a["qualified"]), not bool(b["qualified"])
+    ra, rb = card_rows(a), card_rows(b)                      # every row for both, even Clutch (missing = '–')
+    body = []
+    for sa, sb in zip(ra, rb):
+        body.append(f'<div class="hc-head cmp-sec">{esc(sa["title"].upper())}</div>')
+        if sa["title"].startswith("Clutch"):
+            for p, note in zip((a, b), clutch_notes):
+                if note:
+                    body.append(f'<div class="hc-note">{esc(p["name"])}, {esc(p["season_label"])}: {esc(note)}</div>')
+        for x, y in zip(sa["rows"], sb["rows"]):
+            direction = "era" if "era" in (x["direction"], y["direction"]) else x["direction"]
+            win = marker(x["pct_text"], y["pct_text"], direction)
+            extra = f' <span class="hc-suffix">{esc(x["suffix"] or y["suffix"])}</span>' if (x["suffix"] or y["suffix"]) else ""
+            small = f'<div class="hc-small">{esc(x["small_note"])}</div>' if x["small_note"] else ""
+            body.append(f'<div class="cmp-row" data-col="{esc(x["col"])}" data-a="{esc(x["value_text"])}" '
+                        f'data-b="{esc(y["value_text"])}" data-a-pct="{esc(x["pct_text"] or "")}" '
+                        f'data-b-pct="{esc(y["pct_text"] or "")}" data-win="{win or ""}">'
+                        f'<div class="hc-label">{tip(x["label"])}{extra}{small}</div>'
+                        f'{_cmp_cell(x, win == "a", fa)}{_cmp_cell(y, win == "b", fb)}</div>')
+    note_html = "".join(f'<div class="cmp-note">{esc(n)}</div>' for n in notes)
+    pct_help = PH.help_for("Percentile", "card")
+    return (f'<style>{CSS}{COMPARE_CSS}</style><div class="hc cmp">'
+            f'<div class="cmp-top"><div class="cmp-vs">vs.</div>'
+            f'{_cmp_player(a, a_season, a_photo, min_ev_toi[0])}{_cmp_player(b, b_season, b_photo, min_ev_toi[1])}</div>'
+            f'{note_html}<div class="cmp-body">{"".join(body)}</div>'
+            f'<div class="hc-foot">{tip("Percentiles", pct_help, cls="hc-plain")}: {esc(COMPARE_FOOT)}</div></div>')
+
+
+COMPARE_CSS = """
+.cmp-top, .cmp-row {display:grid; grid-template-columns:minmax(0,24%) minmax(0,1fr) minmax(0,1fr); gap:10px 28px;
+                    align-items:center;}
+.cmp-top {align-items:start; padding-bottom:14px; border-bottom:1px solid #e6e5e1;}
+.cmp-vs {font-size:1.1rem; color:#8f8e88; font-weight:700; align-self:center; text-align:right;}
+.cmp-player {display:flex; gap:14px; align-items:flex-start; min-width:0;}
+.cmp-name {font-size:1.35rem; font-weight:700; line-height:1.15;}
+.cmp-war {margin-top:4px; color:#52514e; font-size:0.88rem;}
+.cmp-war b {color:#0b0b0b; font-size:1.05rem;}
+.cmp-row {min-height:30px;}
+.cmp-cell {display:grid; grid-template-columns:minmax(0,1fr) 78px; align-items:center;}
+.cmp-faint {opacity:0.55;}
+.cmp-val {white-space:nowrap;}
+.cmp-val b {color:#0b0b0b;}
+.cmp-up {color:#e34948; font-size:0.7rem;}
+.cmp-note {color:#52514e; font-size:0.85rem; margin-top:8px;}
+@media (max-width:900px) {.cmp-top, .cmp-row {grid-template-columns:1fr 1fr;} .cmp-vs {display:none;}
+  .cmp-row .hc-label {grid-column:1 / -1;} .cmp-player {flex-direction:column;}}
+"""

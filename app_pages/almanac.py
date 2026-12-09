@@ -28,7 +28,7 @@ importlib.reload(compare)                   # after player_card, because compare
 import public_help as _ph, public_search as _ps, shot_map as _sm, shot_cells as _sc, card_html as _ch
 for _m in (_ph, _ps, _sm, _sc, _ch):              # card_html imports the other three, so it goes last
     importlib.reload(_m)
-from compare import compare_rows, compare_notes, compare_html
+from compare import compare_notes                     # the notes above a comparison (the table is card_html's)
 from public_headshots import SILHOUETTE                  # the built-in silhouette (no photo)
 import public_names as PN                                # NHL spellings (MoneyPuck drops accented letters)
 import public_search as PS                               # accent-blind search ("stutzle" finds Stützle)
@@ -225,28 +225,33 @@ st.html("<style>[data-testid='stMainBlockContainer'] {max-width:1440px;}</style>
 st.title("Hockey WAR player cards")
 st.caption(f"{span} NHL skaters. Type a name to search. Data: MoneyPuck.com, NHL EDGE, NHL play-by-play.")
 
+def extras(row):
+    """The in-progress season's notes and minutes line for a card (empty for finished seasons)."""
+    if not in_progress(row["season"]):
+        return {}
+    return {"season_note": f"Season in progress: {live['team_games']} of {live['games_in_season']} team games. "
+                           f"Small samples; numbers will move.",
+            "min_ev_toi": live["min_ev_toi"], "clutch_note": live["clutch_note"]}
+
+
 a = pick("a", "Player")
 if a is None:
     st.info(f"Pick a player to see his card. The list is sorted by total WAR from {span}, highest first.")
     league_map()
 else:
-    card_slot = st.container()                          # the card goes here, unless the comparison replaces it
-    show_card = True
-    if st.toggle("Compare", key="compare"):             # a toggle (not a button) stays on across reruns
+    b = None
+    # Compare sits above the card (Run 2): switch it on, pick a second player-season, and the comparison replaces
+    # the card. A toggle (not a button) stays on across reruns.
+    if st.toggle("Compare with another player", key="compare"):
         b = pick("b", "Compare with")
-        if b is not None:
-            if b["playerId"] == a["playerId"] and b["season"] == a["season"]:
-                st.info("That's the same player and season on both sides. Pick a different player or season to compare.")
-            else:
-                for note in compare_notes(a, b):
-                    st.caption(note)
-                st.html(compare_html(a, b, compare_rows(a, b)))
-                show_card = False
-    if show_card:
-        with card_slot:
-            extra = {}
-            if in_progress(a["season"]):                # season in progress: notes on the card (notebook 35)
-                extra = {"season_note": f"Season in progress: {live['team_games']} of {live['games_in_season']} team "
-                                        f"games. Small samples; numbers will move.",
-                         "min_ev_toi": live["min_ev_toi"], "clutch_note": live["clutch_note"]}
-            st.html(CH.card_html(a, season_text(a), photo_url(a), map_html=map_html(a), **extra))
+        if b is not None and b["playerId"] == a["playerId"] and b["season"] == a["season"]:
+            st.info("That's the same player and season on both sides. Pick a different player or season to compare.")
+            b = None
+    if b is None:
+        st.html(CH.card_html(a, season_text(a), photo_url(a), map_html=map_html(a), **extras(a)))
+    else:
+        ea, eb = extras(a), extras(b)
+        st.html(CH.compare_html(
+            a, b, season_text(a), season_text(b), photo_url(a), photo_url(b), notes=compare_notes(a, b),
+            min_ev_toi=(ea.get("min_ev_toi", player_card.MIN_EV_TOI), eb.get("min_ev_toi", player_card.MIN_EV_TOI)),
+            clutch_notes=(ea.get("clutch_note"), eb.get("clutch_note"))))

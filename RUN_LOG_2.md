@@ -259,3 +259,39 @@ stutzle_2026-27}.png` and `before_almanac_empty.png`; after `/tmp/run2_shots/aft
 (each with a `_full.png`) and `after_league_map.png`. Checked: McDavid's map is dense around the net with an amber
 square in the slot; Lafferty's (14 attempts) is a few pale squares, no longer as dark as a star's; the league map
 shows the slot and the faceoff circles.
+
+## 4. Step 4: Compare
+
+**What changed**
+
+- The switch ("Compare with another player") now sits **above** the card, right under the player and season
+  pickers; the second player's search, pick list and season sit in a row under it. The comparison replaces the
+  card while it's on (as before).
+- New `card_html.compare_html` (the comparison is built from the card's own pieces: the same percentile bars,
+  colors, tooltips, gray rows, suffixes and notes). The header shows **both photos**, names, team, position,
+  season, age, the stat line, WAR and rank. Every rated card row (25, the same as the card, including NHL EDGE and
+  Clutch) shows both values and both percentile bars.
+- **The marker**: the value in bold and a small red ▲ on the higher percentile, compared as shown (whole numbers).
+  Equal percentiles get no mark. Gray rows (style, team context, and takeaways/giveaways across the 2024-25 change)
+  are never marked.
+- **Lower-is-better stats**: `player_card.percentile_in` already turns them around (a lower value gets a higher
+  percentile), so "higher percentile = better" holds for every rated row, and the marker follows the percentile.
+  The card has no rated lower-is-better row today (On-ice xGA/60 is lower-is-better but gray, team context), so a
+  test uses a made-up "low" row, and another checks on the real cards that every row's percentile moves the right
+  way with its value within each season and position (Spearman above 0.95 or below -0.95).
+- Seasons can differ (each player is compared with qualified players at his own position in his own season; the
+  existing notes still show for different positions, the 2024-25 tracking change and small samples). A 2026-27
+  player's Clutch rows show "–" with the in-progress note.
+- `src/compare.py` is unchanged (add-only rule); the page now uses only its `compare_notes`.
+
+**Tests** (`tests/test_compare_html.py`): the marker on higher, lower and tied percentiles, missing values and gray
+rows; the made-up lower-is-better row; the real data's directions; every row of the HTML against the card's own
+rows; different seasons and the in-progress Clutch note; AppTest loads 5 pairs (McDavid vs Draisaitl 2025-26,
+Makar 2021-22 vs Quinn Hughes 2025-26, Stützle 2026-27 vs Stützle 2025-26, Schaefer 2026-27 vs Seider 2021-22,
+Lafferty vs McDavid 2025-26) and checks the switch comes before the card.
+
+**Screenshots**: `/tmp/run2_shots/step4_*.png` (plus `_full.png`), all 5 pairs.
+
+**Decision**: the header stat line (GP, G, A, P, TOI/GP) isn't marked: those have no percentile, and the marker
+rule is "higher percentile". The old table bolded the higher goal, assist and point totals; now the stat line sits
+in each player's header.
