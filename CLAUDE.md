@@ -1,4 +1,4 @@
-# Hockey WAR — context for Claude
+# Hockey WAR: context for Claude
 
 ## Project
 Repo: github.com/ryanc2525/hockey-war. Single-season WAR model for NHL skaters (v0.4)
@@ -175,8 +175,8 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   pre-sorted by projected points), Players (leaderboard: So far G-A-P text, numeric Proj G/A/P + text ranges;
   skaters by default; Goalies = GP + preseason OVR only, "Goalie projections aren't published yet"). Hover help on
   every st.dataframe header via column_help (HELP dict, written for non-hockey fans). DIVISIONS is a constant
-  (checked against the bundle). Imports only pandas, altair, public_forecast, public_headshots, public_grading, public_simulator
-  (allowlist only) and the standard library, so it runs without data/ (tested on a copy of the repo with no data
+  (checked against the bundle). Imports only pandas, altair, public_forecast, public_headshots, public_grading, public_simulator,
+  public_goalies, public_help, public_search (allowlist only) and the standard library, so it runs without data/ (tested on a copy of the repo with no data
   folder). Page-scoped CSS widens the Forecast page to 1200 px.
 - app_pages/simulator.py: the Forecast page's Simulator tab (local AND live): play one season (standings with seeds,
   leaders, team stat lines, Simulate again) or run 10,000 (odds, player ranges). Reads the bundle +
@@ -238,6 +238,30 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   kept), the Franchise cards. The 2026-27 NHL photos are cut-outs with a transparent background, so the Almanac and
   Franchise show ONE CSS background image (photo or silhouette, no layering) on gray #A5A8AC (the backdrop of the
   NHL's older opaque photos), background-size 115% auto, anchored center top; a failed URL leaves the gray circle.
+- Autonomous Run 2 (branch auto-run-2, RUN_LOG_2.md):
+  - src/public_search.py: accent-blind search (fold = NFKD, drop marks, casefold; every query word must match),
+    player_search(...) = text box + filtered selectbox; container may be a (search place, list place) tuple. Used on
+    the Almanac, Compare, local Forecast Players, Latest forecast leaderboard, Franchise pickers.
+  - src/public_help.py: the ONE hover-help dictionary (HELP, help_for); latest_forecast.HELP = PH.HELP. Every table
+    header and card label must resolve to an entry (tests/test_help.py, HOCKEY_HELP_STRICT=1).
+  - src/card_html.py: the Almanac card in HTML (card_html; colors equal player_card.DIVERGING) and compare_html
+    (both players, a small up-triangle + bold on the higher whole-number percentile; none on ties or gray rows).
+    draw_card stays (notebooks; tests/test_card_html.py checks the HTML shows the same numbers, 1,052 cards).
+  - src/shot_map.py (SVG map, embedded as an img data URI because st.html strips inline SVG) + src/shot_cells.py +
+    notebook 38: app_data/shot_cells.csv, goal_cells.csv, shot_cells.json (TRACKED), 3 ft squares for every player-
+    season, ONLY from NHL play-by-play in xg.game_shots's orientation (never data/shots_2021-2025.parquet).
+    check_shot_cells: exact columns, source "NHL play-by-play", no MoneyPuck words, totals equal the play-by-play
+    counts exactly. Fixed color bins for all players (league map: its own bins). almanac_season.export_season(
+    shots=...) (add-only) rewrites only the 2026-27 rows; notebook 35 passes shots=shots26.
+  - src/goalie_stats.py (boxscore GP, GS, W-L-OTL, saves, shots against, GA, SV%, GAA; nhl_summary_rows/compare for
+    the NHL check), src/goalie_xg.py (notebook 34's LightGBM retrained on 2021-25, applied to 2026-27 shots a goalie
+    faced; GSAx = k x xGA - GA, k = league goals / xG), src/public_goalies.py (allowlist, write once, read_latest) +
+    notebook 37 -> app_data/goalies/<through>/ (goalies.csv, meta.json; TRACKED, never overwritten). GSAx is
+    published only if Pearson r >= 0.8 vs MoneyPuck's (300+ shots, private check; MoneyPuck numbers never printed or
+    saved). Dec 7: r = 0.988, published. The Latest forecast Team view and Players > Goalies show them
+    (HOCKEY_GOALIES_DIR overrides the folder, for tests); without a folder the old caption shows.
+  - latest_forecast.shown_as(df, texts): a Styler that shows "50 (40-60)" text but keeps the number, so headers sort
+    numerically. Roster and leaderboard open sorted by points so far, then projected points.
 - app_data/cards.csv: slim public card table (committed), one row per player per season, written
   by notebook 10 via player_card.export_app_table(by_season=True). Only columns the card draws;
   no raw MoneyPuck situation stats. (Notebook 09 wrote the earlier 2025-26-only version.)
@@ -286,9 +310,10 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   hours (cron "23 */4 * * *" + manual run) and clicks "Yes, get this app back up!" if it is asleep. Works only after
   a push; GitHub pauses schedules after 60 days without repo activity.
 - WEEKLY ROUTINE, in this order: notebook 29, then notebook 35 (Almanac 2026-27), then the names.csv refresh command
-  (PN.export_names above), then notebook 36. Then commit app_data/forecast/, app_data/simulator/,
-  app_data/headshots.csv, app_data/cards.csv and the other Almanac files (shot_grid.csv, shot_totals.csv,
-  cards_in_progress.json), app_data/names.csv and app_data/grading/.
+  (PN.export_names above), then notebook 36, then notebook 37 (goalie stats). Then commit app_data/forecast/,
+  app_data/simulator/, app_data/headshots.csv, app_data/cards.csv and the other Almanac files (shot_grid.csv,
+  shot_totals.csv, shot_cells.csv, goal_cells.csv, shot_cells.json, cards_in_progress.json), app_data/names.csv,
+  app_data/grading/ and app_data/goalies/.
 - Branch auto-run-1: Autonomous Run 1 (tests/CI, notebooks 33 and 36, names fix, keep-awake, docs). RUN_LOG.md is
   its plain-English record (decisions, installs, next steps, study guide).
 
@@ -314,6 +339,8 @@ plain language, one step at a time.
    the NHL, never MoneyPuck) and app_data/headshots.csv (src/public_headshots.py: playerId + NHL photo URL or the
    built-in silhouette; no image files). Also app_data/names.csv (src/public_names.py: playerId + NHL name
    spellings) and app_data/grading/<date>/ (src/public_grading.py: forecast scores, game counts, intervals only).
+   Also app_data/shot_cells.csv, goal_cells.csv, shot_cells.json (src/shot_cells.py: counts per 3 ft square from
+   NHL play-by-play only) and app_data/goalies/<date>/ (src/public_goalies.py: NHL boxscore stats + our GSAx).
    Forecast allowlist:
    - players.csv: playerId, name, team, position, age, ovr, gp, g, a, rest_g, rest_g_p10, rest_g_p90,
      rest_a, rest_a_p10, rest_a_p90, rest_p, rest_p_p10, rest_p_p90, season_g, season_g_p10,

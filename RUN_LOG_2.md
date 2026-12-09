@@ -392,3 +392,17 @@ the newest snapshot reads "N (lo-hi)" with N equal to the rounded projection and
 
 **Note**: skaters with no projection (a few depth players in a snapshot) show "None" in the Proj columns, as
 Streamlit draws an empty number; before, they showed "<NA> (<NA>-<NA>)".
+
+## 7. Step 7: docs
+
+- **README.md**: the new card picture (`images/cards/almanac_card_mcdavid_2025-26.png`, the step 2 screenshot of
+  the live Almanac), the Player cards bullets (HTML card, the new shot map and why it uses only NHL play-by-play,
+  Compare, accent-blind search), a "Goalie stats (notebook 37)" section with the GSAx check (r = 0.988, published),
+  two Methods rows (GSAx; shot squares), notebook rows 37 and 38, the Data list (NHL play-by-play), the Testing
+  tiers, and the repo structure (new src/ modules, notebooks 01-38). The Almanac line now mentions 2026-27 so far.
+- **CLAUDE.md**: an "Autonomous Run 2" block listing the new modules and files, rule 4's public list gains the shot
+  squares and the goalie folder, Latest forecast's allowed imports gain public_goalies, public_help, public_search,
+  and the weekly routine is now 29, 35, names refresh, 36, 37 (with the new files to commit).
+- **Em dashes**: none in any file this branch changed. CLAUDE.md's own title had one from before this run
+  ("Hockey WAR — context for Claude"); it is now a colon. tests/test_help.py contains the character only inside
+  the check that the help texts have none.

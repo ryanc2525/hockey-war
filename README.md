@@ -4,7 +4,7 @@
 
 Two projects built on public NHL data:
 
-- **Almanac:** how much did each skater help his team win this season? A hockey version of baseball's WAR (Wins Above Replacement), shown on Baseball Savant-style player cards for 2021-22 to 2025-26. **Live at [hockey-almanac.streamlit.app](https://hockey-almanac.streamlit.app/).**
+- **Almanac:** how much did each skater help his team win this season? A hockey version of baseball's WAR (Wins Above Replacement), shown on Baseball Savant-style player cards for 2021-22 to 2025-26, plus the 2026-27 season so far (updated weekly). **Live at [hockey-almanac.streamlit.app](https://hockey-almanac.streamlit.app/).**
 - **Forecast:** projections and EA NHL-style ratings for every player, and a 2026-27 season simulator. It plays the real schedule thousands of times, lets you make trades or sit players out, and learns from real games every week. The weekly forecast, the simulator and the Franchise page are on the live site; the full rating tables stay on my computer, because their inputs are private.
 
 **Status:** WAR model v0.4. Forecast Phase 2 is done, the simulator updates weekly from real games, and every weekly forecast is graded against real results.
@@ -13,13 +13,16 @@ Two projects built on public NHL data:
 
 ## Player cards
 
-![Moritz Seider, 2025-26](images/cards/seider_2025-26.png)
+![Connor McDavid, 2025-26, on the live Almanac](images/cards/almanac_card_mcdavid_2025-26.png)
 
 Each card shows WAR (split into offense, defense, and other) plus percentile bars for scoring, playmaking, defense, "stuff" (hits, blocks, takeaways), and skating and shot speed from NHL EDGE.
 - **Percentiles** compare a player to qualified players at his position (200+ minutes at 5-on-5). Players below that still get a card, drawn faint.
 - **Red = better, blue = worse.** Gray rows are context, not a rating: style stats like hits, and team-driven stats like on-ice chances against.
 - **Giveaways and takeaways are gray (style)** because they mostly track how often a player has the puck, which puts stars near the bottom on giveaways; the rated row is **Takeaway share**, takeaways divided by takeaways plus giveaways, which shows whether his turnovers go his team's way. Before 2024-25, arena scorers recorded these stats very differently and the NHL changed how it records them in 2024-25, so Takeaway share is gray for earlier seasons and never compared across that change.
-- **Shot map** at the bottom of the card: where he shot from in the offensive zone (all situations, unblocked shots, net at the top as seen from the point), with goals as dots, plus his unblocked shots, goals, and shooting %. Built from MoneyPuck shot data; only pre-counted 5 ft cells are published.
+- **The card is HTML** (two columns, up to about 1,400 px wide): a photo header, the shot map and NHL EDGE on the left, the rated rows on the right, and a hover description on every label from one shared help dictionary (`src/public_help.py`). Its numbers are checked against the original matplotlib card (`player_card.draw_card`, still used by the notebooks) for 1,052 player-seasons.
+- **Shot map**: where he shot from (all situations, unblocked attempts, net at the top as seen from the point, plus a small inset of his own half). Each 3 ft square is colored by how many attempts came from it, on **one fixed scale for every player and season** (pale pink for 1, red, deep red, orange, and a muted amber only for squares with 12+), with no blurring, and every goal is its own dot. Built only from the NHL's own play-by-play (notebook 38), never from MoneyPuck's shot file, because squares this small would pin individual shots. Before a player is picked, the Almanac shows the whole league's map for a season.
+- **Compare:** switch it on above the card and pick any second player-season (the seasons can differ). Both photos, both values and both percentile bars on every row, and a small ▲ with the value in bold on the higher percentile (no mark on ties or on gray rows).
+- **Search** ignores accents and capitals on every page: "stutzle" finds Tim Stützle, "lafreniere" finds Alexis Lafrenière.
 - **Clutch** section: **win probability added** (how much his goals changed his team's chance of winning) and **expected WPA** (what his shots were worth, given the moments he took them) are rated like any other row. **Clutch vs. his own finishing** (WPA minus what his usual finishing would produce from those same shots) is gray, because it doesn't repeat from season to season; it's shown for players with 100+ unblocked shots.
 - **Header** shows age and draft position, so a 20-year-old #2 pick on a bad team reads differently than a 30-year-old veteran.
 - **Offensive zone time is hidden for now.** It mostly reflects the team, not the player. It's still calculated and will come back once it's adjusted for team.
@@ -167,6 +170,11 @@ The simulator has a switch, "Use 2026-27 results so far", that plays from the ne
 ### Latest forecast (live site)
 The Forecast page now opens on the latest weekly forecast, and it works on the live site: standings with projected points, ranges and playoff odds, each team's odds across every weekly entry, and a player leaderboard. It reads only the public snapshots in [`app_data/forecast/`](app_data/forecast/), and each file is checked against the allowlist before it's shown.
 
+### Goalie stats (notebook 37)
+The Latest forecast's Team view and its Players tab (Goalies) show each goalie's 2026-27 stats from the NHL's boxscores: games, starts, W-L-OTL, saves, shots against, save percentage and goals against average, with games played beside every rate stat (small samples are noisy). They match the NHL's own season totals for 65 of 67 goalies with 5+ games (the other two differ by one or two shots, likely later scoring changes).
+
+They also show **GSAx** (goals saved above expected): notebook 34's expected-goals model, retrained on 2021-22 to 2025-26 and applied to every 2026-27 shot a goalie faced, scaled so the league's expected goals equal its real goals (factor 0.995). It was published only after a check against MoneyPuck's GSAx: **Pearson r = 0.988** for the 47 goalies with 300+ shots against (the rule was r of at least 0.8), and no goalie ranked more than 2 places from MoneyPuck's rank. Part of that agreement comes from both subtracting the same real goals; the expected goals against alone correlate at 0.996. MoneyPuck's numbers are used only for this private check and are never published.
+
 ### Franchise page (notebooks 30-32)
 A third app page, local for now: pick a team, edit its lines on a lineup builder, play a season, click any game in a month calendar for its box score, and see every player's rating for next season. A lineup change shows its effect over 10,000 seasons with the noise around it. Moving a player changes his ice time; there's no chemistry between linemates.
 
@@ -261,6 +269,8 @@ In short: Bayesian hierarchical models (PyMC, NUTS), Bayesian updating (particle
 | Posterior predictive checks, prior sensitivity (priors 1/3 and 3 times as wide), NUTS vs. variational inference (ADVI) | [33](notebooks/33_bayesian_talent.ipynb) | 80% ranges caught 78.4% of test seasons; test error moved by at most 0.0001 across priors; ADVI's 2025-26 error 0.318 vs. 0.256 for NUTS |
 | Ensembles: simple averaging and stacking (blend weight fit on training seasons, scored once on test) | [33](notebooks/33_bayesian_talent.ipynb) | Stacking weight 0.00 on the Bayesian model; the 50/50 average is within noise of notebook 18 (+0.0006, interval -0.0002 to +0.0014) |
 | Gradient boosting (LightGBM) vs. logistic regression for expected goals, from NHL play-by-play | [34](notebooks/34_expected_goals.ipynb) | Train 2021-23, choose on 2024-25, test once on 2025-26, bootstrap by game: boosting beats logistic beyond noise; MoneyPuck's model is still ahead |
+| Gradient boosting expected goals applied to goalies: goals saved above expected, one league scale factor | [37](notebooks/37_goalie_stats.ipynb) | Private check against MoneyPuck's GSAx (47 goalies, 300+ shots, through Dec 7): Pearson r = 0.988, Spearman 0.988, largest rank gap 2; published only because r passed 0.8 |
+| Counting shot locations into fixed 3 ft squares from the NHL play-by-play, on one color scale for all players and seasons | [38](notebooks/38_shot_cells.ipynb) | Every player-season's squares add up exactly to the play-by-play's own attempt and goal counts (5,502 player-seasons); differences from MoneyPuck's counts logged (largest: two players named Jones swapped on one team) |
 | Proper scoring rules (log loss, Brier) and paired bootstrap intervals for a live forecast, against preseason, pace and home-ice baselines | [36](notebooks/36_forecast_grading.ipynb) | Each entry is rebuilt exactly before grading. Through Dec 7: beats home ice only and pace where it can be told; not yet distinguishable from preseason ratings |
 | Software testing: unit, property and reproduction tests (pytest), public and private tiers, CI on every push (GitHub Actions) | [`tests/`](tests/) | The simulator's output is checked bit for bit against a saved run; every public file is checked against its allowlist |
 
@@ -316,8 +326,8 @@ At 17 points in 19 games, Detroit is doing worse than its players' projections e
 
 The [`tests/`](tests/) folder has three tiers:
 
-- **Public** (runs on GitHub on every push, with only the files the repo tracks, like the live site): every public file passes its allowlist (nothing from MoneyPuck or `data/` can slip out), win probabilities add up and match simulation, standings and playoff tiebreaks, the Franchise page's lineup checks, box scores that add up to every game, name spellings, the forecast report card, and every app page loading without an error.
-- **Private** (needs `data/`, runs on my computer): the simulator reproduces a saved run bit for bit, every weekly update cache rebuilds its forecast exactly, and the published report card equals a fresh grading.
+- **Public** (runs on GitHub on every push, with only the files the repo tracks, like the live site): every public file passes its allowlist (nothing from MoneyPuck or `data/` can slip out), the HTML card shows exactly the numbers of the original card (1,052 player-seasons), the Compare marker, the shot-map squares and their weekly update, goalie stats, numeric sorting, accent-blind search on every page, a hover description for every column, win probabilities add up and match simulation, standings and playoff tiebreaks, the Franchise page's lineup checks, box scores that add up to every game, name spellings, the forecast report card, and every app page loading without an error.
+- **Private** (needs `data/`, runs on my computer): the simulator reproduces a saved run bit for bit, every weekly update cache rebuilds its forecast exactly, the published report card equals a fresh grading, the shot-map squares equal a fresh count from the play-by-play, and goalie stats and GSAx equal a fresh build.
 - **Local:** a copy of the repo with no `data/` folder, built from git, passes the public tier.
 
 ```bash
@@ -365,6 +375,8 @@ python -m pytest -m "not private and not local"     # what GitHub runs
 | 34 | [`expected_goals`](notebooks/34_expected_goals.ipynb) | Research: expected goals from NHL play-by-play, logistic vs. boosting, benchmarked against MoneyPuck |
 | 35 | [`almanac_2026-27`](notebooks/35_almanac_2026-27.ipynb) | Weekly in-progress 2026-27 cards for the Almanac |
 | 36 | [`forecast_grading`](notebooks/36_forecast_grading.ipynb) | Grading every weekly forecast against real results, with baselines and bootstrap intervals |
+| 37 | [`goalie_stats`](notebooks/37_goalie_stats.ipynb) | Weekly 2026-27 goalie stats from the NHL boxscores, and GSAx from our own expected-goals model (checked against MoneyPuck before publishing) |
+| 38 | [`shot_cells`](notebooks/38_shot_cells.ipynb) | The shot maps' 3 ft squares for every season from the NHL play-by-play, the color scale, and the checks |
 
 The model and simulator code live in [`src/`](src/) so every notebook uses the same functions.
 
@@ -438,6 +450,7 @@ Problems found and decisions made along the way:
 - **NHL EDGE and player profiles** (api-web.nhle.com): downloaded by notebook 08 and kept locally.
 - **NHL draft classes** (records.nhl.com) and prospect profiles: downloaded by notebook 19 and kept locally.
 - **2026-27 rosters, schedules, daily scores and boxscores** (api-web.nhle.com): downloaded by notebooks 22 and 26-29 and kept locally, along with the forecast log.
+- **NHL play-by-play** (api-web.nhle.com, 2021-22 on): downloaded by notebooks 34 and 35 and kept locally. The shot maps (notebook 38) and GSAx (notebook 37) are built from it; only counts per 3 ft square and per-goalie totals are published.
 
 **Credit:** player stats from MoneyPuck.com. Skating, shot speed, player profiles, rosters, schedules and boxscores from the NHL.
 
@@ -451,11 +464,11 @@ Python (pandas, NumPy, SciPy, matplotlib), PyMC and ArviZ (notebook 33), LightGB
 hockey-war/
 ├── app.py            Streamlit app: Almanac and Forecast pages
 ├── app_pages/        the pages: Almanac, Forecast (with its Simulator tab) and Franchise
-├── app_data/         public files the live app reads (cards, weekly forecasts, simulator, report card, names)
+├── app_data/         public files the live app reads (cards, shot-map squares, weekly forecasts, simulator, report card, names, goalie stats)
 ├── archive/          original class version (v1)
 ├── data/             MoneyPuck and NHL data, projections, the forecast log (private, not tracked)
 ├── images/           charts and player cards generated by the notebooks
-├── notebooks/        one notebook per step (01-36)
+├── notebooks/        one notebook per step (01-38)
 ├── scripts/          keep_awake.py (visits the live site so it doesn't sleep)
 ├── src/              shared code (below)
 ├── tests/            pytest suite (public, private and local tiers)
@@ -465,11 +478,12 @@ hockey-war/
 ```
 
 `src/`:
-- **WAR and cards:** `war_model.py`, `goalie_war.py`, `win_prob.py`, `player_card.py`, `compare.py`, `edge_data.py` (NHL downloads)
+- **WAR and cards:** `war_model.py`, `goalie_war.py`, `win_prob.py`, `player_card.py`, `compare.py`, `edge_data.py` (NHL downloads), `card_html.py` (the HTML card and Compare), `shot_map.py` (the SVG shot map), `shot_cells.py` (its squares, notebook 38), `almanac_season.py` (notebook 35)
 - **Projections:** `forecast.py`, `nhle.py`, `development.py`, `ratings.py`
 - **Simulator:** `lineups.py`, `simulate.py`, `season.py`, `scoring.py`, `inseason.py`, `refresh.py`, `franchise.py`, `boxscore.py`, `progression.py`
 - **Grading and research:** `grading.py` (notebook 36), `bayes_talent.py` (notebook 33), `xg.py` (notebook 34)
-- **Public files and their allowlists:** `public_forecast.py`, `public_simulator.py`, `public_headshots.py`, `public_names.py`, `public_grading.py`
+- **Goalies:** `goalie_stats.py` (boxscore stats), `goalie_xg.py` (GSAx), notebook 37
+- **Public files and their allowlists:** `public_forecast.py`, `public_simulator.py`, `public_headshots.py`, `public_names.py`, `public_grading.py`, `public_goalies.py`; shared page helpers `public_search.py` (accent-blind search) and `public_help.py` (every hover description)
 
 ## Author
 
