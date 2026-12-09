@@ -439,8 +439,15 @@ def show_accuracy():
         overlap = [labels[m] for m, lo, hi in zip(others["method"], others["lo"], others["hi"])
                    if _pgr().intervals_overlap(f["lo"], f["hi"], lo, hi)]
         if overlap:
-            st.info("**Too few games to tell yet.** The forecast's 95% interval overlaps those of: "
+            paired = [labels[m] for m, lo, hi in zip(others["method"], others["diff_lo"], others["diff_hi"])
+                      if labels[m] in overlap and (lo > 0 or hi < 0)]
+            note = ("**Too few games to tell yet.** The forecast's 95% interval overlaps those of: "
                     + "; ".join(overlap) + ". With more games the intervals will narrow.")
+            if paired:
+                note += (" The \"Minus the forecast\" column is the sharper test, because it compares the two on the "
+                         "same games: its range already leaves out 0 for " + "; ".join(paired) + ", so that "
+                         "difference is unlikely to be luck.")
+            st.info(note)
         if e == "2026-11-09":
             st.caption("Nov 9 is a backfilled entry without the saved inputs needed to rebuild its game-by-game "
                        "chances, so it is graded on team points only.")

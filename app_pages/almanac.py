@@ -140,7 +140,9 @@ def pick(prefix, label):
     player_id = st.selectbox(
         label,
         options=players.index,
-        format_func=lambda pid: f"{players.at[pid, 'name']}  ({players.at[pid, 'team']}, {players.at[pid, 'position']})",
+        # the plain-letter spelling after an accented name, so typing "Stutzle" still finds "Tim Stützle"
+        format_func=lambda pid: (f"{players.at[pid, 'name']}  ({players.at[pid, 'team']}, {players.at[pid, 'position']})"
+                                 + PN.search_alias(players.at[pid, "name"])),
         index=None,
         placeholder="Start typing a name, e.g. Seider",
         key=f"{prefix}_player",

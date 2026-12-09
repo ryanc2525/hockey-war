@@ -226,9 +226,14 @@ def grade(root, n_boot=N_BOOT, seed=SEED, verbose=True):
             continue
         if cache.exists():
             ch, _ = entry_chances(B, bundle_dir, cache, log / e)
-            g = played.merge(ch, on=["game_id", "date", "home", "away"], how="left", validate="one_to_one")
+            # merge on game_id only: a postponed game keeps its id but is moved to a new date by the refresh
+            g = played.merge(ch.rename(columns={"date": "date_sim", "home": "home_sim", "away": "away_sim"}),
+                             on="game_id", how="left", validate="one_to_one")
             if g["p_forecast"].isna().any():
                 raise ValueError(f"{e}: {int(g['p_forecast'].isna().sum())} played games have no forecast chance")
+            if not ((g["home"] == g["home_sim"]) & (g["away"] == g["away_sim"])).all():
+                raise ValueError(f"{e}: a played game's teams differ from the simulated game with the same id")
+            g = g.drop(columns=["date_sim", "home_sim", "away_sim"])
             g = add_baselines(g, rec, h0, ot0)
             methods = ["forecast", "preseason", "pace", "home_ice"]
             kind = "rebuilt from the update cache"

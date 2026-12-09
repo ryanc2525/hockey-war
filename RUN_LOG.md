@@ -87,6 +87,7 @@ that moves a simulator number by even the last decimal fails `test_private_bitfo
 **Results**
 
 - Public and private tests: 69 passed in about 100 seconds (the four update-cache rebuilds take most of it).
+  At the end of the run, with steps 2 to 4 and the review fixes: 111 passed (all tiers; see section 7).
 - Local tier: the public tests on a `git archive` copy with no private data: passed (about 9 seconds).
 - Fresh virtual environment (the live site's situation): `/tmp/run1-venv`, made with the hockey Python
   (3.12.15) and only `requirements.txt` plus pytest, from PyPI. Run on a `git archive HEAD` copy in
@@ -136,7 +137,7 @@ talent. Does it predict next season better?
   - aging: a quadratic curve per group, centered at 27, plus the player's average age in the window in the group
     center (a "Mundlak" term), so the curve is learned from how the same player changes.
 - **Sampler:** NUTS (PyMC's default), 4 chains of 1,000 draws after 1,000 warm-up steps, for all 28 main fits
-  (14 targets x 2 versions) and every extra fit. Each fit took 9 to 22 seconds, so ADVI was never needed for
+  (14 targets x 2 versions) and every extra fit. Each fit took 7 to 22 seconds, so ADVI was never needed for
   speed (amendment 2 is covered by the side-by-side comparison below).
 
 **Results** (notebook 33 as saved: a fresh run of 10.6 minutes; the first fresh run took 11.1)
@@ -150,8 +151,8 @@ talent. Does it predict next season better?
 | Average (Bayes + nb18) | 0.2521 | 0.2671 | +0.0006 (-0.0002 to +0.0014) | |
 | Stacked (w = 0.00) | 0.2515 | 0.2665 | 0 | |
 
-Intervals: bootstrap over players, 2,000 resamples. NUTS runs its 4 chains in parallel processes, so a rerun
-can move the last digit (the first fresh run gave 0.2696 for the main model); every conclusion is the same.
+Intervals: bootstrap over players, 2,000 resamples. The independent review's fresh rerun repeated every saved number
+exactly. An earlier version of the notebook gave 0.2696 for the main model, with the same conclusions.
 
 - **80% ranges:** the main model's caught 78.4% of test seasons (forwards 78.5%, defensemen 78.2%); notebook 18
   with notebook 17's ranges caught 77.0% (defensemen 75.1%). Pooling: 78.5%.
@@ -195,8 +196,11 @@ strength is calibrated ranges, which is a candidate for later.
 
 **How to check it:** open the notebook, or rerun it (about 11 minutes):
 
-    cd ~/Documents/hockey-war
-    /opt/anaconda3/envs/hockey/bin/jupyter nbconvert --to notebook --execute --inplace notebooks/33_bayesian_talent.ipynb
+    mkdir -p /tmp/nb33-check
+    cd ~/Documents/hockey-war/notebooks
+    /opt/anaconda3/envs/hockey/bin/jupyter nbconvert --to notebook --execute --output-dir /tmp/nb33-check 33_bayesian_talent.ipynb
+
+  (`--output-dir` writes the rerun to /tmp, so the committed notebook isn't changed.)
 
 ## 3. Step 3: the name-spelling fix
 
@@ -310,7 +314,7 @@ been played. Is the forecast any good, and is it better than simple guesses?
 - Against the preseason ratings there is **no clear difference yet**. On Nov 30 the forecast is ahead (0.592 vs
   0.628) but the paired interval (-0.013 to 0.080) includes 0.
 - Calibration (Nov 10 entry): home teams won 44% of the 193 games since, while the model gives two equal teams 54%
-  at home (51% over the whole season so far). That is about 2.5 standard errors, worth watching, not yet a
+  at home (51% over the whole season so far). That is 2.8 standard errors below the model's 54% (2.0 below the season's 51%), worth watching, not yet a
   reason to change anything.
 
 **Decisions**
@@ -384,7 +388,90 @@ on.
 
 ## 7. Step 7: independent review
 
-(Filled in by the reviewer subagent and then by the fixes; see below.)
+### Review 1
+
+An independent reviewer (a separate agent that wrote none of this code) checked the branch on Dec 8, 2026, at
+commit 26696cf. It changed nothing except this section. Scratch files are in `/tmp/review1/`.
+
+| Check | Result | Evidence |
+|---|---|---|
+| 1. Full test suite | PASS | `/opt/anaconda3/envs/hockey/bin/python -m pytest -q` gave `107 passed in 164.62s`: 0 failed, 0 skipped. By tier (`--co -m ...`): 98 public, 8 private, 1 local. |
+| 2. No forbidden path touched; git hygiene | PASS | `git diff --name-status main..auto-run-1`: 39 files, none under data/, app_data/forecast/ or app_data/simulator/. `git rev-parse main origin/main`: both 2a25ef1. `git ls-files data/`: only data/README.md. `git check-ignore -v`: data/test_fixtures and data/grading are ignored by .gitignore lines 48 and 49. `find` found no protected file (forecast log, bundle, trades, sit-outs, overrides, cards_2025-26) changed after main's last commit. One note: step 1 has three commits (finding 13). |
+| 3. No MoneyPuck or raw data in tracked files | PASS | Every checker passed (`/tmp/review1/check_allowlists.py`): check_public on all 5 forecast snapshots, check_public_simulator (13 files), check_public_headshots, check_app_table on cards.csv (5,550 rows), check_public_names with page ids, read_grading on 2026-12-07. The new tracked files are names.csv (NHL names only), grading summary.csv and meta.json (scores only), a made-up standings fixture, and notebooks 33 and 36, whose outputs contain no MoneyPuck column names (searched for xGoals, icetime, Corsi, Fenwick, OnIce and others: 0 hits). `git diff main..auto-run-1 -- requirements.txt` is empty. |
+| 4. Bit-for-bit defaults | PASS | `pytest tests/test_private_bitforbit.py tests/test_private_update_cache.py -v`: 6 passed (fixture match, bundle hashes, 4 update caches). Only two existing src files changed: player_card.export_app_table gained `names=None` (add-only; `test_export_app_table_default_is_unchanged` proves the default writes the same bytes), and almanac_season.export_season now always passes names.csv (an intended step 3 change, but untested; finding 8). No simulator, forecast or public-export file changed. |
+| 5. Every page loads after a restart | PASS | Started `streamlit run app.py --server.headless true --server.port 8599`: `/`, `/forecast`, `/franchise` and `/_stcore/health` all returned 200. `pytest tests/test_app_pages.py -v`: 4 passed. An extra AppTest of the new accuracy section (switching to the Nov 9 entry after choosing another score) raised no error. Server stopped with `pkill -f "server.port 8599"`. |
+| 6. Notebooks 33 and 36 run fresh | PASS | Both run as copies with `jupyter nbconvert --execute --output-dir /tmp/review1`. Notebook 36: 48 s, every output identical to the saved one except the run time (0.7 vs 0.8 minutes); the publish cell found the folder already there and wrote nothing. Notebook 33: 9.8 minutes, every number identical to the saved outputs (test errors, intervals, coverage, R-hat, ESS, stacking weight, hockey check); only fit times changed. |
+| 7. Hockey checks in notebook 33 | PASS | Saved and fresh: top 15 are McDavid, Matthews, Draisaitl, Caufield, Pastrnak, MacKinnon, Kucherov, Kaprizov, Jack Hughes, Robertson, Guenther, Tage Thompson, Kyrou, Wyatt Johnston, Reinhart. Smallest 3-season minutes in the top 20: 3,297 (no one under 1,000). Top defensemen: Makar, Dahlin, Quinn Hughes, Fox, Werenski. Regulars: forwards average 0.043 WAR/60, defensemen 0.014. |
+| 8. README and RUN_LOG numbers match the notebooks | PARTIAL | Every number in README's notebook 33 table and Methods rows, the notebook 36 table, and RUN_LOG sections 2 and 4 matches the saved outputs (also checked: 19 players and 32 name pairs plus 6 prospects, 18 and 19 tests, names.csv 1,894 rows and 47 KB). Exceptions: CLAUDE.md still has the first run's numbers (finding 1), "about 2.5 standard errors" doesn't match the data (finding 2), and two small wording slips (findings 3 and 4). No em dash in RUN_LOG.md, README.md or the text of notebooks 33 and 36. |
+
+### Findings
+
+1. **Should fix.** `CLAUDE.md:263-264`: the bayes_talent entry says "Result: 0.2696 test (worse than nb18, +0.0031
+   [+0.0016, +0.0046])". The saved notebook, README and RUN_LOG all say 0.2697 and +0.0032 (+0.0016 to +0.0047).
+   CLAUDE.md kept the first run's numbers. It matters because CLAUDE.md is what future sessions trust.
+2. **Should fix.** `RUN_LOG.md:313` and notebook 36 cell 11 ("What it says so far"): "about 2.5 standard errors".
+   Home teams won 85 of 193 games (44.0%). Against the model's 54.1% that is 2.8 standard errors; against the
+   season's real 51.3% it is 2.0. Neither is 2.5. The conclusion (worth watching, no change yet) still holds, but
+   the number should be one of the two, with what it's compared to.
+3. **Note.** `README.md:219` and notebook 36 cell 11: "3 to 14 games per team". The Nov 30 entry has 2 to 4 games per
+   team (data/grading/2026-12-07/games.csv), so the range is 2 to 14.
+4. **Note.** `RUN_LOG.md:139` and `RUN_LOG.md:405`: "Each fit took 9 to 22 seconds". The saved notebook has pooling
+   fits of 8.4 s; the review's fresh run went down to 7.1 s. Say "about 7 to 22 seconds".
+5. **Note.** `RUN_LOG.md:153-154` says a rerun of notebook 33 can move the last digit. The review's fresh run gave
+   exactly the same numbers. Not wrong, just good news worth recording.
+6. **Should fix (not urgent; no effect today).** `src/grading.py:229` merges each entry's chances with the real
+   results on game_id, date, home and away, and stops if any played game has no chance. When a game is postponed,
+   refresh.py moves it to a new date in the rest of the season, so the entry's date and the real date won't match,
+   and notebook 36 will stop with "played games have no forecast chance". No game has been postponed yet (all 485
+   are "OK"). Merging on game_id alone (then checking home and away) would avoid it.
+7. **Note.** `app_pages/latest_forecast.py:436-443`: the "Too few games to tell yet" box can contradict the table
+   next to it. For Nov 15, the box lists Pace (the 95% intervals overlap), while the "Minus the forecast" column
+   shows +0.042 (+0.007 to +0.080), which leaves out 0, and the README says the forecast clearly beats pace that
+   week. This follows Ryan's rule (decision 14), but a visitor could be confused. A wording such as "the intervals
+   overlap; see the last column for the sharper paired test" would fix it.
+8. **Note.** `src/almanac_season.py:253-255`: export_season now always uses app_data/names.csv when it exists. That
+   is the intended step 3 change (it falls inside the name-spelling exception), but it is not an opt-in argument
+   and no test runs export_season. Its first real use will be Ryan's next notebook 35 run. A small test on a
+   temporary app folder would cover it.
+9. **Note.** `src/public_grading.py:41`: check_public_grading checks meta.json's keys but not its free-text values
+   (notes, labels) for raw-stat words. They are written by code today, so the risk is low. Also, meta.json's
+   git_commit is 254ffdc (step 3), because the grading ran before its own code was committed; unlike the forecast
+   log, there is no "uncommitted" flag.
+10. **Note.** `tests/test_grading.py:124`: the private "matches a fresh grading" test skips (it doesn't fail) once
+    the newest results are past the newest report card, so it stops checking after each notebook 29 run until
+    notebook 36 is run.
+11. **Note.** `RUN_LOG.md:199`: the "How to check it" command uses `--inplace`, which rewrites the committed
+    notebook (at least its timings) and leaves a changed file to commit or discard. `--output-dir /tmp/...` checks
+    the same thing without touching the repo.
+12. **Note (not tested).** The Almanac now shows "Tim Stützle". Whether typing "Stutzle" in the search box still
+    finds him depends on Streamlit's search, which this review didn't check in a browser.
+13. **Note.** Step 1 has three commits (a821220, cef8aa1, 9607006), not one, and the steps were committed in the
+    order 1, 5, 3, 4, 2, 6. Both are explained in this file; nothing is wrong.
+14. **Note (environment, not code).** `pkill -f "streamlit run"` did not stop a server already running on port 8501
+    (started through the Claude app). The review's own server on port 8599 started and stopped normally.
+
+No must-fix problems were found: the tests pass, the live numbers are unchanged bit for bit, and nothing private
+is tracked.
+
+### Fixes after review 1
+
+| Finding | What was done |
+|---|---|
+| 1. CLAUDE.md had the first run's numbers | Now 0.2697 and +0.0032 [+0.0016, +0.0047], like the notebook, README and this log |
+| 2. "about 2.5 standard errors" | Recomputed: 85 home wins in 193 games is 2.8 standard errors below the model's 54% (2.0 below the season's 51%). Fixed in notebook 36's reading and section 4 (text only; no code cell changed) |
+| 3. "3 to 14 games per team" | "2 to 14" in the README and notebook 36 |
+| 4. "9 to 22 seconds" | "7 to 22" in sections 2 and 8 |
+| 5. "a rerun can move the last digit" | Rewritten: the review's rerun repeated every number; an earlier version of the notebook gave 0.2696. Same in notebook 33's verdict (text only) |
+| 6. Grading merge would stop on a postponed game | `src/grading.py` now matches played games to the forecast by `game_id` only, then checks that home and away agree. The private test that a fresh grading equals the published report card still passes, so no number moved |
+| 7. The overlap note could contradict the paired column | The note still follows Ryan's rule, and now adds, when it applies, that the "Minus the forecast" column already leaves out 0 for a method (e.g. Pace on Nov 15), so that difference is unlikely to be luck |
+| 8. export_season's names.csv use had no test | Two tests in `tests/test_names.py`: with names.csv the exporter gets its names, without it gets {} (the old output); a spy stops the export, so nothing is written |
+| 9. meta.json free text not word-guarded; git_commit is step 3's | Left as is: the text is written by `grading.py` itself (fixed labels and notes), and the published folder can't be rewritten. Noted here; the next weekly run records the commit that has the grading code |
+| 10. The private grading test skips when there's no new report card | Kept: it's the intended reminder to run notebook 36; section 11 lists it in the weekly routine |
+| 11. `--inplace` in the check command | Now writes to /tmp with `--output-dir` |
+| 12. Plain-letter search ("Stutzle") | **A real problem the review's question uncovered:** after the names fix, typing "Stutzle" found nothing (Streamlit's search matches only the label). New `public_names.search_alias` adds the plain-letter spelling after an accented name in the Almanac and local Forecast search lists ("Tim Stützle (OTT, C) · Tim Stutzle"). Checked in the browser; two new tests |
+| 13, 14 | Notes only (commit order is documented; the 8501 server was the Claude app's preview) |
+
+Full suite after the fixes: 111 passed (all tiers).
 
 ## 8. Decisions made without Ryan
 
@@ -402,7 +489,7 @@ each step's section.)
 | 7 | Names: parentheses allowed in names.csv | letters, space, - ' . only | One real NHL name has them ("Anthony (AJ) Spellacy") |
 | 8 | Names: only accented NHL spellings count for the fix | any spelling the profile stores | The looser rule turned "Cameron" into "Cam" through a plain variant; that's a different name, not broken letters |
 | 9 | Notebook 33: league level fixed per season | free season effect | A free effect is confounded with age inside a 3-season window (section 2) |
-| 10 | Notebook 33: NUTS for every fit, ADVI only in the comparison | ADVI for speed | Fits took 9 to 22 seconds, so speed wasn't a problem, and ADVI was much worse |
+| 10 | Notebook 33: NUTS for every fit, ADVI only in the comparison | ADVI for speed | Fits took 7 to 22 seconds, so speed wasn't a problem, and ADVI was much worse |
 | 11 | Notebook 33: 2009-10 kept, documented, choices rechecked without it | drop it; force convergence | Dropping it would quietly change the training set notebook 18 uses; it can't converge with one season of data |
 | 12 | Grading: team points intervals resample teams | resample games (the plan) | Resampling games inflates each team's miss; the first try put every interval above its own estimate |
 | 13 | Grading: Nov 9 graded on team points only | skip it; approximate its per-game chances | It has no update cache, so its per-game chances can't be rebuilt exactly; an approximation would be graded as if it were the forecast |

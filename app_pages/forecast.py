@@ -90,7 +90,8 @@ def num(x, fmt="{:.3f}", missing="-"):
 def player_label(i):
     """How a player appears in the search list: name (team, position, NHL or prospect)."""
     r = table.loc[i]
-    return f"{r['name']}  ({r['team']}, {r['position']}, {r['type']})"
+    import public_names as PN                        # src/ is on the path (load_forecast); "Stutzle" finds "Stützle"
+    return f"{r['name']}  ({r['team']}, {r['position']}, {r['type']})" + PN.search_alias(r["name"])
 
 
 def show_player(r):

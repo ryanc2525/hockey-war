@@ -144,8 +144,53 @@ def _broken_spellings(names):
 @pytest.mark.parametrize("page", ["app_pages/almanac.py", "app_pages/forecast.py", "app_pages/franchise.py"])
 def test_pages_show_nhl_spellings(page, names):
     text = _page_text(page)
+    # the search list adds the plain-letter spelling after an accented name ("  ·  Tim Stutzle", PN.search_alias) on
+    # purpose, so plain-letter search still works; that alias is not a broken name, so it is left out of the scan
+    text = re.sub(r"  ·  [^\n]*", "", text)
     assert "Tim Stützle" in text
     assert "Brandsegg-Nygård" in text
     # whole names only: "Jani Hakanp" is a broken spelling, but it is also the start of the right one, "Jani Hakanpää"
     broken = [b for b in _broken_spellings(names) if re.search(r"(?<!\w)" + re.escape(b) + r"(?!\w)", text)]
     assert not broken, f"broken spellings on {page}: {broken}"
+
+
+class _Stop(Exception):
+    pass
+
+
+@pytest.mark.parametrize("with_file", [True, False])
+def test_export_season_passes_names_csv_only_when_it_exists(tmp_path, monkeypatch, with_file):
+    """almanac_season.export_season hands app_dir/names.csv to the card exporter; without the file it hands {}, which
+    export_app_table treats like names=None (the old output, tested above). The exporter is replaced by a spy that
+    stops the export right there, so nothing is written."""
+    import shutil
+    import almanac_season
+    import player_card
+    import public_names as PN
+    if with_file:
+        shutil.copy(APP_DATA / "names.csv", tmp_path / "names.csv")
+    seen = {}
+
+    def spy(cards, path, by_season=False, names=None):
+        seen["names"] = names
+        raise _Stop
+
+    monkeypatch.setattr(player_card, "export_app_table", spy)
+    with pytest.raises(_Stop):
+        almanac_season.export_season(None, None, None, {"season": 2026}, tmp_path, [], tmp_path / "slim.csv")
+    assert seen["names"] == (PN.load_names(APP_DATA / "names.csv") if with_file else {})
+    assert sorted(p.name for p in tmp_path.iterdir()) == (["names.csv"] if with_file else [])
+
+
+def test_search_alias_keeps_plain_letter_search_working():
+    assert PN.search_alias("Tim Stützle") == "  ·  Tim Stutzle"
+    assert PN.search_alias("Michael Brandsegg-Nygård") == "  ·  Michael Brandsegg-Nygard"
+    assert PN.search_alias("Connor McDavid") == ""
+
+
+def test_almanac_search_finds_stutzle_by_plain_letters():
+    from test_app_pages import run_page
+    at = run_page("app_pages/almanac.py")
+    box = at.selectbox[0]
+    labels = [str(o) for o in box.options]            # AppTest gives the labels as shown
+    assert any("Tim Stützle" in l and "Tim Stutzle" in l for l in labels)

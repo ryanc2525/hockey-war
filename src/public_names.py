@@ -128,6 +128,13 @@ def fold(text):
     return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
 
 
+def search_alias(name):
+    """For search lists: "  ·  Tim Stutzle" if the name has accented letters, else "". Streamlit's search box matches
+    only what the label shows, so this keeps "Stutzle" finding "Tim Stützle" (Autonomous Run 1, review fix)."""
+    plain = fold(name)
+    return f"  ·  {plain}" if plain != str(name) else ""
+
+
 def strip_accented(text):
     """Accented letters deleted, the way MoneyPuck's files lose them: "Stützle" -> "Sttzle"."""
     return "".join(c for c in str(text) if ord(c) < 128)

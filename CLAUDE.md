@@ -260,8 +260,8 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   on nb18's 3,818 test rows; baselines rebuilt and asserted: nb15 0.27318, nb18 0.26653). theta ~ N(mu_g + X beta_g,
   sigma_g) with X = nb18's prior inputs (NHLe ppg, log pick, undrafted, experience; NHLe refit through 2017); "pooling"
   variant without X. League level per season FIXED from the data (a free season effect is confounded with age);
-  Mundlak terms (player mean age, age^2); aging centered like nb15 (chosen on training). NUTS 4 x 1000. Result: 0.2696
-  test (worse than nb18, +0.0031 [+0.0016, +0.0046]); stacking weight 0; better 80% coverage (0.784 vs 0.770).
+  Mundlak terms (player mean age, age^2); aging centered like nb15 (chosen on training). NUTS 4 x 1000. Result: 0.2697
+  test (worse than nb18, +0.0032 [+0.0016, +0.0047]); stacking weight 0; better 80% coverage (0.784 vs 0.770).
   2009 target doesn't converge (one-season window; documented). Needs pymc 6.4 + arviz 1.3 (hockey env only).
 - src/public_names.py + app_data/names.csv (TRACKED, playerId, name, variants from the saved NHL profiles): display
   fix for MoneyPuck's accent damage ("Sttzle", "Stutzle" -> Stützle). fix_name replaces a name only if it equals an
