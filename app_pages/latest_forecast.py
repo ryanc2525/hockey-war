@@ -138,6 +138,24 @@ def load_goalies(stamp):
     return _pgo().read_latest(stamp[0])
 
 
+def shown_as(df, texts):
+    """A Styler that keeps every column's number (so clicking a header sorts by the number) but SHOWS the given text
+    in some cells: texts = {column: Series of display text, same index as df}. The text goes in as a fixed format
+    string per cell ("50 (40-60)", "10-12-22"), so pandas never sees it as data. Braces in the text are escaped."""
+    sty = df.style
+    for idx in df.index:
+        fmt = {c: str(t.loc[idx]).replace("{", "{{").replace("}", "}}") for c, t in texts.items()}
+        sty = sty.format(fmt, subset=pd.IndexSlice[[idx], list(texts)])
+    return sty
+
+
+def proj_text(d, c, digits=0):
+    """'50 (40-60)': the projected season total, then the 10th to 90th range, as shown in the tables."""
+    whole = lambda x: x.round().astype("Int64").astype(str)
+    mid = d[c].round(digits).map(lambda v: f"{v:.{digits}f}")
+    return mid + " (" + whole(d[f"{c}_p10"]) + "-" + whole(d[f"{c}_p90"]) + ")"
+
+
 def goalie_table(g, stats):
     """The goalie rows (from the forecast entry: name, age, preseason OVR) with this season's stats joined on
     playerId. GP sits right before the rate stats (SV%, GAA, GSAx): small samples are noisy. Returns (table, number
@@ -685,13 +703,14 @@ def show_team(entries, latest):
                                 "projection is drawn.)"))
 
     p = entries[latest]["players"]
-    r = p[(p["team"] == team) & (p["position"] != "G")].sort_values("season_p", ascending=False)
-    combo = lambda c: (r[c].round().astype("Int64").astype(str) + " (" + r[f"{c}_p10"].round().astype("Int64").astype(str)
-                       + "-" + r[f"{c}_p90"].round().astype("Int64").astype(str) + ")")
+    r = p[(p["team"] == team) & (p["position"] != "G")].copy()
+    r["so_far_p"] = r["g"] + r["a"]
+    r = r.sort_values(["so_far_p", "season_p"], ascending=False)          # points so far, then projected points
     show = pd.DataFrame({"Photo": photos(r["playerId"]), "Player": r["name"], "Pos": r["position"],
                          "Age": r["age"].round().astype("Int64"), "Preseason OVR": r["ovr"], "GP": r["gp"],
-                         "G": r["g"], "A": r["a"], "P": r["g"] + r["a"],
-                         "Proj G": combo("season_g"), "Proj A": combo("season_a"), "Proj P": combo("season_p")})
+                         "G": r["g"], "A": r["a"], "P": r["so_far_p"],
+                         "Proj G": r["season_g"], "Proj A": r["season_a"], "Proj P": r["season_p"]})
+    proj = {"Proj G": proj_text(r, "season_g"), "Proj A": proj_text(r, "season_a"), "Proj P": proj_text(r, "season_p")}
     minutes = load_minutes(MINUTES_PATH.stat().st_mtime if MINUTES_PATH.exists() else 0)
     mpg = r["playerId"].map(minutes)
     ppg = []
@@ -703,11 +722,11 @@ def show_team(entries, latest):
     cfg = column_help(show, numbers=["Age", "Preseason OVR", "GP", "G", "A", "P"])
     for c in ppg:                              # always two decimals (1.00, not 1)
         cfg[c] = st.column_config.NumberColumn(c, help=HELP[c], format="%.2f")
-    st.dataframe(show, hide_index=True, width="stretch", row_height=PHOTO_ROW, column_config=cfg)
+    st.dataframe(shown_as(show, proj), hide_index=True, width="stretch", row_height=PHOTO_ROW, column_config=cfg)
     st.caption("G, A, P: real goals, assists and points so far. Proj: \"50 (40-60)\" means a projected 50 by the end of "
-               "the season, with 8 simulated seasons in 10 between 40 and 60. The table is sorted by projected points; "
-               "the Proj columns are text, so clicking their headers sorts them as text, not by number. Pts/game: points "
-               "per game, preseason vs. updated with this season's games. Hover over a column name for more.")
+               "the season, with 8 simulated seasons in 10 between 40 and 60. Sorted by points so far, then projected "
+               "points; click a header to sort (the Proj columns sort by the projected number). Pts/game: points per "
+               "game, preseason vs. updated with this season's games. Hover over a column name for more.")
     g = p[(p["team"] == team) & (p["position"] == "G")].sort_values("gp", ascending=False)
     stats = load_goalies(_goalies_stamp())
     if len(g) and stats is not None:
@@ -761,18 +780,17 @@ def show_players(E):
         st.dataframe(gt.rename(columns={"Goalie": "Player"}), hide_index=True, width="stretch", height=560,
                      row_height=PHOTO_ROW, column_config=goalie_config(gt.rename(columns={"Goalie": "Player"})))
         return
-    d = d.sort_values("season_p", ascending=False)
-    rng = lambda c: (d[f"{c}_p10"].round().astype("Int64").astype(str) + "-"
-                     + d[f"{c}_p90"].round().astype("Int64").astype(str))
-    so_far = d["g"].astype(str) + "-" + d["a"].astype(str) + "-" + (d["g"] + d["a"]).astype(str)
+    d = d.assign(so_far_p=d["g"] + d["a"]).sort_values(["so_far_p", "season_p"], ascending=False)
     table = pd.DataFrame({"Photo": photos(d["playerId"]), "Player": d["name"], "Team": d["team"], "Pos": d["position"],
-                          "Preseason OVR": d["ovr"], "GP": d["gp"], "So far": so_far,
-                          "Proj G": d["season_g"].round(1), "G range": rng("season_g"),
-                          "Proj A": d["season_a"].round(1), "A range": rng("season_a"),
-                          "Proj P": d["season_p"].round(1), "P range": rng("season_p")})
-    st.caption(f"{len(table):,} players, sorted by projected points. Click a column header to sort. So far: real goals, "
-               "assists and points (G-A-P). Proj: the projected season total (real so far + the simulated rest); "
-               "range: 8 simulated seasons in 10 end inside it. Hover over a column name for more.")
-    st.dataframe(table, hide_index=True, width="stretch", height=560, row_height=PHOTO_ROW,
-                 column_config=column_help(table, numbers=["Preseason OVR", "GP"],
-                                           one_decimal=["Proj G", "Proj A", "Proj P"]))
+                          "Preseason OVR": d["ovr"], "GP": d["gp"], "So far": d["so_far_p"],
+                          "Proj G": d["season_g"], "Proj A": d["season_a"], "Proj P": d["season_p"]})
+    texts = {"So far": d["g"].astype(str) + "-" + d["a"].astype(str) + "-" + d["so_far_p"].astype(str),
+             "Proj G": proj_text(d, "season_g", 1), "Proj A": proj_text(d, "season_a", 1),
+             "Proj P": proj_text(d, "season_p", 1)}
+    st.caption(f"{len(table):,} players, sorted by points so far, then projected points. Click a column header to sort "
+               "(every column sorts by its number). So far: real goals, assists and points (G-A-P; sorts by points). "
+               "Proj: the projected season total (real so far + the simulated rest), then the range 8 simulated "
+               "seasons in 10 end inside. Hover over a column name for more.")
+    st.dataframe(shown_as(table, texts), hide_index=True, width="stretch", height=560, row_height=PHOTO_ROW,
+                 column_config=column_help(table, numbers=["Preseason OVR", "GP", "So far", "Proj G", "Proj A",
+                                                           "Proj P"]))

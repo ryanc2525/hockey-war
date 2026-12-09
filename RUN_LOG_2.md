@@ -364,3 +364,31 @@ skip a bad newer folder; the Team view's goalie table (GP right before SV%, the 
 gone), the Goalies view (sorted by GSAx, Wallstedt's numbers equal the file), and the page without goalie stats
 (old caption back). Private: the stats equal summed boxscore lines; 5+ goalies match the NHL's totals exactly; the
 GSAx rebuild from the play-by-play gives the published numbers.
+
+## 6. Step 6: sorting
+
+**What changed** (`app_pages/latest_forecast.py`):
+
+- The team roster and the Players leaderboard now open sorted by **real points so far, then projected season
+  points** (both descending).
+- Every "50 (40-60)" column holds the projected **number** and only *shows* the text, through a pandas Styler
+  (`shown_as`: one fixed format string per cell, braces escaped, so pandas never treats the text as data). Streamlit
+  sorts a styled table by the underlying numbers, so clicking "Proj P" now sorts 77, 60, 50, 48, ... instead of as
+  text. The leaderboard's "So far" (G-A-P) works the same way: it shows "18-51-69" and sorts by points (69).
+- The leaderboard's separate "G range", "A range", "P range" text columns are folded into "Proj G", "Proj A",
+  "Proj P" ("42.0 (35-49)"), the same style as the roster (which shows whole numbers, "29 (23-36)"), so there is no
+  text-only range column left to sort wrongly.
+- The roster caption that warned "the Proj columns are text, so clicking their headers sorts them as text" is gone;
+  the captions say what the tables are sorted by.
+
+**Checked in the browser**: clicking the roster's "Proj P" header (Detroit) sorts ascending 0, then the players with
+no projection, and descending 77, 60, 50, 48, 41, 38, 31 (Raymond, DeBrincat, Arvidsson, Seider, Finnie, Copp,
+Compher), which is the numeric order (as text, "7 (4-10)" in Proj G would sort above "60"). Screenshot of the
+leaderboard: `/tmp/run2_shots/step6_leaderboard_default.png`.
+
+**Tests** (`tests/test_sorting.py`): the roster's default order for DET, BOS, EDM and NSH and the leaderboard's;
+Proj and So far columns are number types; `shown_as` keeps the numbers and shows the text; every range text from
+the newest snapshot reads "N (lo-hi)" with N equal to the rounded projection and lo <= hi.
+
+**Note**: skaters with no projection (a few depth players in a snapshot) show "None" in the Proj columns, as
+Streamlit draws an empty number; before, they showed "<NA> (<NA>-<NA>)".
