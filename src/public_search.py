@@ -52,11 +52,12 @@ def player_search(label, options, format_func, key, placeholder="Type part of a 
     - format_func: how a choice is shown (its real spelling, plus team and position).
     - text_of: the text a query is matched against (default: format_func).
     - key: the pick list's widget key; the search box uses key + "_q".
+    - container: where to draw (default: the page); a pair (search box's place, list's place) puts them side by side.
     States: empty search = the whole list (Streamlit's own type-to-search still works in it); no match = a short
     note and no list; exactly one match = picked for you.
     """
     import streamlit as st
-    where = container or st
+    where, pick_where = (container if isinstance(container, tuple) else (container or st, container or st))
     text_of = text_of or format_func
     query = where.text_input(label, key=f"{key}_q", placeholder=placeholder)
     found = filter_options(query, options, text_of)
@@ -74,5 +75,5 @@ def player_search(label, options, format_func, key, placeholder="Type part of a 
     if str(query).strip():
         pick_placeholder = f"{len(found):,} match" + ("" if len(found) == 1 else "es") + ": pick one"
     # the label stays the same while the list changes, so Streamlit keeps it as the same widget
-    return where.selectbox(pick_label, found, format_func=format_func, index=None, key=key,
+    return pick_where.selectbox(pick_label, found, format_func=format_func, index=None, key=key,
                            placeholder=pick_placeholder, **kwargs)

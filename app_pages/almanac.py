@@ -16,9 +16,6 @@ import json
 import sys
 from pathlib import Path
 
-import matplotlib
-matplotlib.use("Agg")              # draw to images, not to a desktop window
-import matplotlib.pyplot as plt
 import pandas as pd
 import streamlit as st
 
@@ -28,11 +25,15 @@ import player_card
 import compare
 importlib.reload(player_card)               # pick up pushed changes to src/ without rebooting the app
 importlib.reload(compare)                   # after player_card, because compare imports from it
-from player_card import draw_card
+import public_help as _ph, public_search as _ps, shot_map as _sm, card_html as _ch
+for _m in (_ph, _ps, _sm, _ch):              # card_html imports the other three, so it goes last
+    importlib.reload(_m)
 from compare import compare_rows, compare_notes, compare_html
 from public_headshots import SILHOUETTE                  # the built-in silhouette (no photo)
 import public_names as PN                                # NHL spellings (MoneyPuck drops accented letters)
 import public_search as PS                               # accent-blind search ("stutzle" finds Stützle)
+import card_html as CH                                   # the HTML card (Run 2); draw_card stays for the notebooks
+import shot_map as SM                                    # the shot map as an SVG drawing
 
 CARDS_PATH = ROOT / "app_data" / "cards.csv"
 SHOT_GRID_PATH = ROOT / "app_data" / "shot_grid.csv"        # pre-counted 5 ft cells (notebook 12)
@@ -113,21 +114,6 @@ def season_text(row):
     return row["season_label"]
 
 
-def photo_header(row):
-    """A small strip above the card: photo, name, team, position, season. One image (the NHL photo, or the silhouette
-    for a player without one) as a CSS background on a gray circle, zoomed 15% and anchored to the top. A background
-    never shows a broken-image icon: if a photo fails to load, the gray circle stays."""
-    url = headshots.get(int(row["playerId"]))
-    img = url if isinstance(url, str) and url else SILHOUETTE
-    return (f'<div style="display:flex; align-items:center; gap:14px; margin:4px 0 8px 0;">'
-            f'<div style="width:72px; height:72px; flex:0 0 72px; border-radius:50%; background-color:#A5A8AC; '
-            f'background-image:url({img}); background-size:115% auto; background-position:center top; '
-            f'background-repeat:no-repeat;"></div>'
-            f'<div><div style="font-weight:700; font-size:1.25rem; line-height:1.2;">{row["name"]}</div>'
-            f'<div style="opacity:0.7; font-size:0.9rem;">{row["team"]} &middot; {row["position"]} &middot; '
-            f'{season_text(row)}</div></div></div>')
-
-
 def shot_rows(player_id, season):
     """This player-season's shot-map cells (always a table, possibly empty)."""
     if (player_id, season) in shot_grid.index:
@@ -135,8 +121,25 @@ def shot_rows(player_id, season):
     return shot_grid.iloc[:0].reset_index(drop=True)
 
 
+def photo_url(row):
+    """The player's NHL photo URL, or the built-in silhouette."""
+    url = headshots.get(int(row["playerId"]))
+    return url if isinstance(url, str) and url else SILHOUETTE
+
+
+def map_html(row):
+    """The shot map (SVG) and its legend for one player-season."""
+    g = shot_rows(int(row["playerId"]), int(row["season"]))
+    cells = [(int(x) + 25, int(y), int(n)) for x, y, n in zip(g["gx"], g["gy"], g["shots"])]     # 5 ft cells from x = 25
+    goals = [(int(x) + 25, int(y), int(n)) for x, y, n in zip(g["gx"], g["gy"], g["goals"]) if n > 0]
+    svg = SM.map_svg(cells, goals, 5, uid=f"p{int(row['playerId'])}s{int(row['season'])}",
+                     faint=not bool(row["qualified"]))
+    return SM.as_img(svg, f"Shot map: {row['name']}, {row['season_label']}") + SM.legend_html(5, sum(c[2] for c in cells), sum(c[2] for c in goals), source="MoneyPuck shot data")
+
+
 def pick(prefix, label):
-    """Player search, then a season picker with only his seasons. Returns his card row, or None."""
+    """Player search, then a season picker with only his seasons, side by side. Returns his card row, or None."""
+    c_search, c_pick, c_season = st.columns([2, 3, 2])
     # Show team and position (from his latest season) next to each name, so players with the same name can be told apart.
     # The search ignores accents and capitals (public_search), so "stutzle" finds "Tim Stützle".
     player_id = PS.player_search(
@@ -147,11 +150,12 @@ def pick(prefix, label):
         placeholder="Type part of a name, e.g. Seider or stutzle",
         pick_label="Pick a player" if prefix == "a" else "Pick the second player",
         pick_placeholder="Or pick from the list (sorted by total WAR)",
+        container=(c_search, c_pick),
     )
     if player_id is None:
         return None
     seasons = cards[cards["playerId"] == player_id].sort_values("season", ascending=False).set_index("season")
-    season = st.selectbox(
+    season = c_season.selectbox(
         "Season",
         options=seasons.index,                              # only the seasons he played, newest first
         format_func=lambda s: seasons.at[s, "season_label"] + (" (in progress)" if in_progress(s) else ""),
@@ -172,6 +176,7 @@ span = f"{labels['season_label'].iloc[0]} to {labels['season_label'].iloc[-1]}"
 if in_progress(labels["season"].iloc[-1]):
     span += " (in progress)"
 
+st.html("<style>[data-testid='stMainBlockContainer'] {max-width:1440px;}</style>")   # this page: room for the card
 st.title("Hockey WAR player cards")
 st.caption(f"{span} NHL skaters. Type a name to search. Data: MoneyPuck.com, NHL EDGE, NHL play-by-play.")
 
@@ -193,13 +198,9 @@ else:
                 show_card = False
     if show_card:
         with card_slot:
-            st.markdown(photo_header(a), unsafe_allow_html=True)
             extra = {}
             if in_progress(a["season"]):                # season in progress: notes on the card (notebook 35)
                 extra = {"season_note": f"Season in progress: {live['team_games']} of {live['games_in_season']} team "
                                         f"games. Small samples; numbers will move.",
                          "min_ev_toi": live["min_ev_toi"], "clutch_note": live["clutch_note"]}
-            fig = draw_card(a, season_text(a),          # edge=None: uses the saved EDGE columns in the CSV
-                            shot_grid=shot_rows(int(a["playerId"]), int(a["season"])), **extra)
-            st.pyplot(fig)
-            plt.close(fig)                              # free memory; each pick draws a new figure
+            st.html(CH.card_html(a, season_text(a), photo_url(a), map_html=map_html(a), **extra))

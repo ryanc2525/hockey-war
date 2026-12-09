@@ -107,3 +107,59 @@ the Franchise pickers didn't have it.
   team's players at a time (or a short list), and Ryan's list names the searches, not these.
 - In the Franchise pickers a single match is not picked automatically (picking there swaps players at once, so it
   waits for a click).
+
+## 2. Step 2: the Almanac card in HTML
+
+**What was built**
+
+- `src/card_html.py` (pandas + standard library, safe for the live site): the card as one block of HTML with its
+  own CSS, shown with `st.html`. It replaces the matplotlib picture on the Almanac page; `player_card.draw_card` is
+  untouched and still used by the notebooks.
+  - Header across the top: photo (the same gray circle and NHL photo or silhouette as before), name, team ·
+    position · season · age, draft, the GP G A P TOI/GP line, the in-progress note, WAR and the two ranks, and the
+    small-sample note for players under the minutes line. The old page showed the name twice (photo strip and card);
+    now once.
+  - Two columns, up to about 1,400 px wide: left = the shot map with its totals, then Skating and shot (NHL EDGE)
+    and Clutch; right = Value, Scoring, Playmaking, Defense, Stuff. Under 900 px wide the columns stack (mobile
+    isn't optimized, but it doesn't break).
+  - Percentile bars in the card's blue-to-red scale. `percentile_color` rebuilds matplotlib's colormap in plain
+    Python (a 256-color table between #2a78d6, #f0efec and #e34948), and a test checks it gives the same color as
+    `player_card.DIVERGING` at every percentile from 0 to 100.
+  - Gray rows, the "(style)", "(team context)", "(pre-2024-25)" and "(not repeatable)" notes, the faint card for
+    players under the minutes line, the in-progress note and the Clutch note ("Added after the season...") all work
+    as before.
+  - Every label (rows, header stats, WAR, ranks, draft, the shot panel, "Percentiles") has a hover tooltip from the
+    shared help dictionary. The tooltips are CSS (a dark box on hover or keyboard focus), not the browser's slow
+    native one.
+  - `src/shot_map.py`: the shot map as an SVG drawing (no matplotlib), embedded as an image because Streamlit's
+    `st.html` removes inline SVG. Step 3 gives it its new data, colors and squares; in step 2 it drew the old 5 ft
+    cells.
+- `app_pages/almanac.py`: the search, the pick list and the season sit side by side in one row; the page is wider
+  (1,440 px) only on this page; the card is `st.html(card_html(...))`. The page no longer imports matplotlib.
+
+**Proof that the numbers didn't change** (`tests/test_card_html.py`, public tier, about 40 seconds):
+
+- For 240 player-seasons (48 per finished season, seeded) and every one of the 812 player-seasons of 2026-27, the
+  test draws the old matplotlib card, reads every piece of text on it, and checks that:
+  1. every number on the old card (values, percentiles, WAR, ranks, the stat line, TOI as m:ss, the shot panel,
+     the notes) appears on the HTML card at least as often;
+  2. row by row, matched by label, the value and the percentile are the same text (22 rows, 25 when Clutch shows).
+- Faint cards and missing values ("–") are covered, and a negative test shows the check fails if one percentile or
+  one value is changed.
+- AppTest opens the Almanac page and shows the card for 10 varied player-seasons: McDavid 2025-26 (star),
+  Seider 2025-26 (defenseman), Makar 2021-22, Ovechkin 2021-22, Stützle 2026-27 (accented name, season in progress),
+  Lafrenière 2022-23, Schaefer 2026-27 (rookie defenseman), Demidov 2026-27 (rookie forward), Lafferty 2025-26 (14
+  shots, low volume) and Celebrini 2024-25 (rookie season).
+- Screenshots at 1440 x 900 (plus a full-length version of each): `/tmp/run2_shots/step2_<player>_<season>.png`.
+  Before-pictures of the old card: `/tmp/run2_shots/before_*.png`.
+
+**Decisions**
+
+- The map sits top-left and the Value rows top-right, so the two things a visitor looks at first are both above
+  the fold at 1440 x 900.
+- Tooltips use a `data-tip` attribute and CSS rather than the `title` attribute, to avoid showing two tooltips at
+  once. An `aria-label` carries the same text for screen readers.
+- The shot map is an `<img>` with an SVG data URI: Streamlit's HTML sanitizer strips `<svg>` from `st.html`, but
+  keeps images (the same trick the photos use with CSS backgrounds).
+- The Almanac reloads the new src modules (public_help, public_search, shot_map, card_html) on every run, like it
+  already did for player_card and compare, so a pushed change shows up without restarting the live app.
