@@ -76,9 +76,11 @@ def check_public_goalies(table, meta):
     sv = (t["saves"] / t["shots_against"].where(t["shots_against"] > 0)).round(3)
     if not ((t["sv_pct"] - sv).abs().fillna(0) < 1e-9).all() or (t["sv_pct"].isna() != sv.isna()).any():
         raise ValueError("goalies.csv: sv_pct must be saves / shots against, rounded to 3 decimals")
-    if ((t["gaa"] < 0) | (t["gaa"] > 60)).any() or (t["gaa"] != t["gaa"].round(2)).any():
+    gaa = t["gaa"].dropna()                                       # no upper bound: 1 goal in 45 s of relief is 80.00
+    if (gaa < 0).any() or (gaa != gaa.round(2)).any():
         raise ValueError("goalies.csv: gaa must be a goals-per-60 number with 2 decimals")
-    if meta["gsax_published"] and (t["gsax"] != t["gsax"].round(1)).any():
+    gsax = t["gsax"].dropna()                                     # blank for a goalie who faced no shot we could rate
+    if meta["gsax_published"] and (gsax != gsax.round(1)).any():
         raise ValueError("goalies.csv: gsax has 1 decimal")
     return True
 

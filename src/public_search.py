@@ -65,8 +65,9 @@ def player_search(label, options, format_func, key, placeholder="Type part of a 
         where.caption(f"No player matches “{query.strip()}”. Try part of the last name, e.g. “stu” "
                       "for Stützle (accents and capitals don't matter).")
         return None
-    if len(found) == 1 and st.session_state.get(key) != found[0] and on_change is None:
-        st.session_state[key] = found[0]              # a single match is picked for you
+    if len(found) == 1 and on_change is None and st.session_state.get(f"{key}_auto") != query:
+        st.session_state[key] = found[0]              # a single match is picked for you, once per query
+        st.session_state[f"{key}_auto"] = query      # (so clearing the pick sticks until the query changes)
     elif st.session_state.get(key) is not None and st.session_state.get(key) not in found:
         st.session_state[key] = None                  # the old pick is no longer in the list
     kwargs = {}

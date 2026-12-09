@@ -404,5 +404,199 @@ Streamlit draws an empty number; before, they showed "<NA> (<NA>-<NA>)".
   squares and the goalie folder, Latest forecast's allowed imports gain public_goalies, public_help, public_search,
   and the weekly routine is now 29, 35, names refresh, 36, 37 (with the new files to commit).
 - **Em dashes**: none in any file this branch changed. CLAUDE.md's own title had one from before this run
-  ("Hockey WAR — context for Claude"); it is now a colon. tests/test_help.py contains the character only inside
+  ("Hockey WAR", an em dash, "context for Claude"); it is now a colon. tests/test_help.py contains the character only inside
   the check that the help texts have none.
+
+## 8. Step 8: visual check and reviews
+
+**Screenshots** (Playwright, Chromium, 1440 x 900, app restarted first so every page runs the committed code):
+`/tmp/run2_shots/step8/` has each view plus a `_full` copy. Streamlit scrolls inside its own container, so the
+`_full` copies show the first screen too; the earlier step folders hold the long card and Compare shots.
+
+| View | File | Checked |
+|---|---|---|
+| Almanac, empty (league map) | almanac_empty_league_map | Title, search + pick, the league map for 2025-26 with its own legend and note; 0 errors |
+| Almanac, "stutzle" typed | almanac_search_stutzle | Finds Tim Stützle (shown with ü), season 2026-27 in progress, Compare switch above the card, the HTML card with photo, the shot map and percentile rows |
+| Latest forecast: Standings | forecast_latest_standings | Unchanged by this run; loads |
+| Latest forecast: Team (DET) | forecast_latest_team | Charts unchanged; skaters table sorted by points so far; goalie stats table with GP before SV% |
+| Latest forecast: Players (skaters) | forecast_latest_players_skaters | Sorted McDavid 69, Draisaitl 56, Kaprizov 51 ...; "So far" G-A-P; "Proj" columns "42.0 (35-49)" |
+| Latest forecast: Players (goalies) | forecast_latest_players_goalies | 80 goalies, sorted by GSAx (Wallstedt +14.0, Hofer +13.5, Sorokin +13.3); GP before SV%, GAA, GSAx; the caption explains GSAx and small samples |
+| Forecast (local): Players, Teams | forecast_local_players, forecast_local_teams | Load (private tabs) |
+| Simulator: setup, one season | forecast_simulator_setup, forecast_simulator_one_season | Run works; standings render |
+| Franchise: Lines, Play season, Calendar, Season, Progression | franchise_* | All load; Play season ran; 0 errors |
+
+Every view: 0 Streamlit exceptions. **Mobile (375 px)**: the Almanac with a card (`/tmp/run2_shots/step8/m/`)
+stacks the search, pick and season boxes, then the card's header; nothing overflows. The earlier steps' 375 px
+checks of Compare and the Forecast tables are in their sections.
+
+**Independent reviews.** Two fresh subagents that wrote no code, read-only, each with its own checklist.
+
+*Review 1 (code and rules)*: public tests 213 passed; no test on main weakened (the only removed asserts were the
+old plain-letter alias check, replaced by a stricter one); no protected path, src add-only, requirements.txt
+unchanged, no MoneyPuck numbers in public files or notebook outputs, allowlists called before writing and on load.
+Findings and what was done:
+
+| # | Finding | Done |
+|---|---|---|
+| 1 | Bug: one goalie with no GSAx (blank) failed the whole goalie check (NaN != NaN) | Fixed: blanks allowed; test |
+| 2 | Bug (drawing): in the own-half inset, squares were drawn one square too far toward the end boards, so goal dots sat outside their squares | Fixed (both halves use the square's top-left corner); test that every goal dot sits inside a square |
+| 2b | The square from x -1 to 2 counted as "own half" while its goals counted as attacking | Fixed: a square belongs to the half holding its center (squares, goals and the inset count agree); test |
+| 3 | A backslash inside an f-string expression needs Python 3.12 | Fixed (CI and the hockey env are 3.12, but it now works on 3.11 too) |
+| 4 | Weekly export: the shot squares were merged and checked after the card files were written; goals of other seasons weren't compared | Fixed: `shot_cells.merge_season` builds and checks first, before anything is written; `replace_season` also compares goals |
+| 5 | GAA capped at 60 would block a real 1-goal, 45-second relief appearance | Fixed: no upper bound; test |
+| 6 | Goalie lists came from the forecast entry: a call-up (C. Black, FLA, 1 GP) was missing and a goalie traded after the entry kept his old team | Fixed: `goalie_pool` = entry goalies + stats-only goalies, team = his latest; test. The Goalies view now says 81 |
+| 7 | With exactly one search match, clearing the pick was undone on every rerun | Fixed: the single match is picked once per query |
+| - | An em dash in this log (quoting CLAUDE.md's old title) | Fixed |
+
+*Review 2 (the site, desktop and mobile)*: 0 broken, 5 confusing, 8 polish. It confirmed search, the card,
+tooltips, the faint card, the map legend and source, the league map, Compare's marker rules, the goalie tables,
+the small-sample note, the default sort and numeric sorting by clicking (Proj G: 56.0, 53.0, 49.9, ...), no em
+dashes, 0 errors, and that README's numbers match the site. (The app stopped answering halfway: the desktop app
+stopped the preview server during a pause; it was restarted afterwards.) Findings and what was done:
+
+| Finding | Done |
+|---|---|
+| League map text said "darker = more", but the busiest squares are orange and amber | Fixed: "the warmer the color (pale pink, red, deep red, then orange and amber...)", "the orange and amber area ... is the slot" |
+| SV% hover said "league average around .900"; this season it's .891 | Fixed: the hover points to the note, and the note shows this season's league SV% (.891) |
+| "80 goalies have played" left out a call-up | Fixed (review 1, #6): 81 |
+| Unplayed goalies showed "None"; SV% showed 0.915 | Fixed: `goalie_view` shows ".915", "2.21", "+14.0" and a dash for no games; numbers kept for sorting. Preseason OVR shown as whole numbers (blank for a call-up) |
+| Map inset labels in a serif font | Fixed: Helvetica/Arial |
+| On mobile, Value came after the shot map | Fixed: under 900 px the rated column comes first (screenshot `/tmp/run2_shots/step8/fixes/m/card_value_first.png`) |
+| The size key's red square looked like a seventh color | Fixed: an outlined white square |
+| README: colors list missed "light red for 2"; "GP beside every rate stat"; Franchise "local for now" | Fixed |
+| "Season in progress: 30 of 84 team games" next to GP 32 | **Not changed.** The note's wording is the old card's (the plan kept it exactly) and its number comes from the Almanac's in-progress file, which this run doesn't rewrite; noted for Ryan |
+| "Shooting %" is goals per unblocked shot, not the NHL's shots-on-goal version | **Not changed.** It's the old card's label, checked by the equality test; the hover explains it. Worth renaming in a later card change |
+| Faint dots hard to read; Compare bars small at 375 px; mixed-case "Shot map" header; Clutch note wording; ▲ on 29% vs 29% (percentiles 76 vs 75); leaderboard one decimal vs roster whole numbers; a center-ice goal dot half outside the border | **Not changed** (polish, logged for later). The ▲ follows the percentiles (76 vs 75), as Ryan's rule says |
+
+## 9. Decisions made without Ryan
+
+Every choice the run made on its own, with the options and the reason. (Each step's section has more detail.)
+
+| # | Decision | Options considered | Why |
+|---|---|---|---|
+| 1 | Search = a text box above a filtered list | replace the list; a custom component | Streamlit's dropdown can't take a custom matching rule; a custom component adds an install |
+| 2 | Sit-out multiselects keep Streamlit's own typing filter | the new search | They list one team (or a short list); Ryan's list named the player searches |
+| 3 | Franchise pickers never auto-pick a single match | auto-pick like the Almanac | Picking there swaps players at once; it should wait for a click |
+| 4 | One help dictionary (`src/public_help.py`); latest_forecast keeps `HELP = PH.HELP` | move every reference | Old references keep working; nothing else changes |
+| 5 | The card's map is an `<img>` holding SVG | inline SVG; matplotlib PNG | st.html strips inline SVG; a PNG would blur and be heavier |
+| 6 | Tooltips by CSS (`data-tip`) + `aria-label` | the `title` attribute | `title` shows a second, unstyled tooltip; aria-label keeps screen readers working |
+| 7 | `draw_card` kept, and the HTML card tested against it | retire it | Notebooks use it; it is the reference the equality test needs |
+| 8 | Shot squares 3 ft | 2.5 ft | The NHL records whole feet: 3 ft squares hold the same 9 spots each, 2.5 ft squares stripe; sizes were close |
+| 9 | Fixed color bins (1, 2, 3-4, 5-7, 8-11, 12+), amber only at 12+ | per-player scaling; a blur | One scale means one meaning for every player; amber is about 1 square in 2,500 |
+| 10 | League map before a player is picked, default the latest full season | the in-progress season | A full season shows the familiar pattern; the in-progress choice adds a note |
+| 11 | Map totals can differ from the card's MoneyPuck totals; a note says so | force them equal | They are different sources (amendment 1); the note shows only when they differ |
+| 12 | Compare marks whole-number percentiles (what's shown) | raw percentiles | A mark on "88 vs 88" would look like a bug |
+| 13 | GSAx on shots a goalie faced (goalie in net, no penalty shots, no empty net) | every unblocked attempt | Empty-net goals aren't the goalie's; penalty shots were never in notebook 34's model |
+| 14 | One league scale factor k = goals / xG | none; per-team factors | Ryan's rule; it removes the drift notebook 34 found (newer seasons log more close attempts) |
+| 15 | Goalie check rule: saves <= shots and GA >= shots - saves | saves + GA = shots | 5 real NHL games count a goal without a shot |
+| 16 | A traded goalie's team = his latest | split rows per team | One row per goalie matches the leaderboard; totals still include both teams |
+| 17 | Goalie folder named by the Almanac's "through" date, never overwritten | overwrite one file | Same rule as every published entry |
+| 18 | Notebook 37 shows MoneyPuck ranks only, never its values | print both | The notebook is tracked (public) |
+| 19 | Sorting through a pandas Styler (numbers kept, text shown) | separate numeric columns | Checked in the browser: Streamlit sorts the numbers; one column reads better |
+| 20 | Leaderboard's G/A/P range columns folded into Proj G/A/P | keep both | No text-only column left that sorts wrongly |
+| 21 | CLAUDE.md's pre-existing em dash in its title replaced | leave it | Ryan's "no em dashes anywhere" |
+| 22 | The stray `.2026-12-07.partial` folder moved to the scratchpad, not deleted | delete it | Rule: never delete files |
+
+## 10. Installs
+
+None. lightgbm, scikit-learn and Playwright with Chromium were already in the hockey env from earlier work.
+requirements.txt is unchanged: the live site needs only pandas and the standard library for every new page feature
+(the shot map and card are plain HTML and SVG text; goalie stats are a CSV).
+
+## 11. What isn't finished
+
+- **The weekly routine has a new last step**: notebook 37 must run after 36 each week, or the goalie stats stop at
+  Dec 7 (the page shows their date, so they never look current when they aren't).
+- **Notebook 35 has not been rerun** (hard limit: notebooks 01-36 aren't executed). Its export cell now passes
+  `shots=shots26`, so your next weekly run also refreshes the 2026-27 shot squares. Until then they're through
+  Dec 7, built by notebook 38.
+- **Goalie projections** are still not published; the page says so.
+- **The GSAx check** is on 47 goalies after about 30 games. It's worth re-reading notebook 37's check each week for
+  the first month (it decides publishing again every week and logs the result).
+
+## 12. Ryan's next steps
+
+1. **Review what the run did.**
+
+       cd ~/Documents/hockey-war
+       git log --oneline main..auto-run-2
+       git diff --stat main..auto-run-2
+
+2. **Run the tests.**
+
+       /opt/anaconda3/envs/hockey/bin/python -m pytest                                  # everything
+       /opt/anaconda3/envs/hockey/bin/python -m pytest -m "not private and not local"   # what GitHub runs
+
+3. **Look at the app.**
+
+       pkill -f "streamlit run"
+       /opt/anaconda3/envs/hockey/bin/python -m streamlit run app.py
+
+   Almanac: type "stutzle", look at the map, turn on Compare. Forecast > Latest forecast: Team (DET) and
+   Players > Goalies; click "Proj P" to sort.
+4. **Merge and push when you're happy.**
+
+       git switch main
+       git merge auto-run-2
+       git push
+
+5. **Every week, in this order:** notebook 29, notebook 35, the names.csv refresh, notebook 36, **notebook 37**.
+   Then commit `app_data/forecast/`, `app_data/simulator/`, `app_data/headshots.csv`, `app_data/cards.csv`,
+   `app_data/shot_grid.csv`, `app_data/shot_totals.csv`, `app_data/shot_cells.csv`, `app_data/goal_cells.csv`,
+   `app_data/shot_cells.json`, `app_data/cards_in_progress.json`, `app_data/names.csv`, `app_data/grading/` and
+   `app_data/goalies/`.
+6. **The stash** `stash@{0}` is still there, untouched (Run 1, section 0).
+
+## 13. Learn it later
+
+From the simplest idea to the most technical, three questions per new file that an interviewer could ask. Try
+answering out loud before looking at the code.
+
+1. **`src/public_search.py`**
+   - What does Unicode NFKD normalization do, and why does dropping "combining marks" turn "ü" into "u"?
+   - Why must every word of the query match, rather than the whole query as one string?
+   - Why is `casefold` better than `lower` for search?
+2. **`src/public_help.py`**
+   - Why keep every hover description in one dictionary instead of next to each table?
+   - How does the strict test mode catch a column added later without help text?
+   - How would you write help text for someone who has never watched hockey?
+3. **`tests/test_search.py`, `tests/test_help.py`**
+   - Why test the search through the real page (AppTest) and not only the `fold` function?
+   - What does an environment switch like `HOCKEY_HELP_STRICT` buy you in a test?
+   - What's a source check, and when is reading the code in a test justified?
+4. **`src/card_html.py`**
+   - How do you prove a rewritten card shows exactly the old card's numbers (the multiset test)?
+   - Why escape names before putting them into HTML?
+   - Why compare whole-number percentiles for the Compare marker?
+5. **`tests/test_card_html.py`, `tests/test_compare_html.py`**
+   - Why test on a seeded random sample plus every 2026-27 card, rather than a few hand-picked players?
+   - How does the test check that "higher percentile = better" holds for every row (Spearman sign)?
+   - What is a negative test, and why include one in an equality test?
+6. **`src/shot_map.py`**
+   - Why fixed color bins for every player instead of scaling to each player's busiest square?
+   - Why was the Gaussian blur misleading for low-volume players?
+   - Why draw SVG instead of a matplotlib image?
+7. **`src/shot_cells.py`, notebook 38**
+   - Why can a 3 ft square with one shot count as "shot-level data", and why does that matter for MoneyPuck's terms?
+   - How do you check that every player-season's squares add up to the play-by-play exactly?
+   - Why turn every shot toward the same net, and how is that checked?
+8. **`tests/test_shot_cells.py`**
+   - Which refusal cases does the allowlist need (extra column, wrong source, MoneyPuck words)?
+   - How do you test a weekly export without touching the real files (a copy and a fake writer)?
+   - Why a file-size budget in a test?
+9. **`src/goalie_stats.py`**
+   - How are GP, GS and W-L-OTL read from a boxscore, and what is a "decision"?
+   - Why do saves + goals against not always equal shots against?
+   - How do you check your totals against the NHL's own, and what do 2 small mismatches tell you?
+10. **`src/goalie_xg.py`, notebook 37**
+    - What is GSAx, and why scale expected goals so the league's expected equals its real goals?
+    - Why retrain on all five seasons for 2026-27 instead of using notebook 34's test model?
+    - Why does a high correlation with MoneyPuck partly come for free, and how did you check that it wasn't only that?
+11. **`src/public_goalies.py`, `tests/test_goalies.py`**
+    - Why write to a temporary folder and rename it at the end?
+    - Why should the reader skip a newer folder that fails its check instead of crashing?
+    - How does the page fall back when no goalie stats exist?
+12. **`app_pages/latest_forecast.py` (`shown_as`), `tests/test_sorting.py`**
+    - Why did "50 (40-60)" sort wrongly before, and how does a Styler fix it?
+    - Why sort by points so far first and projected points second?
+    - How do you test a sort order that Streamlit applies in the browser?

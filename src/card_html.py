@@ -257,7 +257,8 @@ CSS = """
 .hc-war-num {font-size:1.7rem; font-weight:700;}
 .hc-smallsample {color:#52514e; font-size:0.82rem; margin-top:4px;}
 .hc-grid {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px 40px; margin-top:6px;}
-@media (max-width:900px) {.hc-grid {grid-template-columns:1fr;} .hc-header {flex-wrap:wrap;}}
+@media (max-width:900px) {.hc-grid {grid-template-columns:1fr;} .hc-header {flex-wrap:wrap;}
+  .hc-grid > .hc-col:last-child {order:-1;}}
 .hc-head {font-size:0.74rem; font-weight:700; letter-spacing:0.04em; color:#52514e; margin:16px 0 4px;}
 .hc-row {display:grid; grid-template-columns:minmax(0,40%) minmax(0,1fr) 64px; align-items:center; gap:10px;
          min-height:30px;}

@@ -291,13 +291,13 @@ def export_season(cards, grid, totals, meta, app_dir, raw_columns, slim_copy_pat
             raise ValueError("the shot rows must all be the in-progress season")
         c_new, g_new, m_new = SC.build_cells(s_shots, {season: meta["through"]})
         SC.check_shot_cells(c_new, g_new, m_new, SC.pbp_counts(s_shots))
-        SC.read_cells(app_dir)                                             # the existing files pass their check
+        merged = SC.merge_season(app_dir, season, c_new, g_new, m_new["seasons"][str(season)])   # checked, unwritten
     for name, text in texts.items():                                       # every check passed: write
         tmp = app_dir / (name + ".partial")
         tmp.write_text(text)
         os.replace(tmp, app_dir / name)
     if shots is not None:
-        c, g, m = SC.replace_season(app_dir, season, c_new, g_new, m_new["seasons"][str(season)])
+        c, g, m = SC.replace_season(app_dir, season, c_new, g_new, m_new["seasons"][str(season)], merged=merged)
         report["shot_cells.csv"] = {"season_rows": len(c_new), "rows": len(c),
                                     "other_season_rows_kept": int((c["season"] != season).sum())}
         report["goal_cells.csv"] = {"season_rows": len(g_new), "rows": len(g),

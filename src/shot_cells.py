@@ -222,19 +222,33 @@ def write_cells(cells, goals, meta, app_dir, counts=None):
     return {k: app_dir / f for k, f in FILES.items()}
 
 
-def replace_season(app_dir, season, cells_new, goals_new, season_meta):
-    """The weekly update (notebook 35 via almanac_season.export_season): replace one season's rows and its meta
-    entry; every other season's rows stay exactly the same (checked)."""
+def merge_season(app_dir, season, cells_new, goals_new, season_meta):
+    """The tables replace_season would write, built and checked WITHOUT writing: (cells, goals, meta, kept cells,
+    kept goals). almanac_season.export_season calls it before writing anything, so a failure leaves every file as
+    it was."""
     cells, goals, meta = read_cells(app_dir)
-    keep_c, keep_g = cells[cells["season"] != season], goals[goals["season"] != season]
+    keep_c = cells[cells["season"] != season].reset_index(drop=True)
+    keep_g = goals[goals["season"] != season].reset_index(drop=True)
     c = pd.concat([keep_c, cells_new], ignore_index=True).sort_values(KEY + ["gx", "gy"]).reset_index(drop=True)
     g = pd.concat([keep_g, goals_new], ignore_index=True).sort_values(KEY + ["gx", "gy"]).reset_index(drop=True)
     meta = {**meta, "seasons": {**meta["seasons"], str(int(season)): season_meta},
             "built": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-    write_cells(c.astype("int64"), g.astype("int64"), meta, app_dir)
+    c, g = c.astype("int64"), g.astype("int64")
+    check_shot_cells(c, g, meta)
+    return c, g, meta, keep_c, keep_g
+
+
+def replace_season(app_dir, season, cells_new, goals_new, season_meta, merged=None):
+    """The weekly update (notebook 35 via almanac_season.export_season): replace one season's rows and its meta
+    entry; every other season's squares and goals stay exactly the same (checked after writing). merged = a
+    merge_season result already checked by the caller."""
+    c, g, meta, keep_c, keep_g = merged or merge_season(app_dir, season, cells_new, goals_new, season_meta)
+    write_cells(c, g, meta, app_dir)
     after = read_cells(app_dir)
-    if not after[0][after[0]["season"] != season].reset_index(drop=True).equals(keep_c.reset_index(drop=True)):
+    if not after[0][after[0]["season"] != season].reset_index(drop=True).equals(keep_c.astype("int64")):
         raise ValueError("another season's squares changed")
+    if not after[1][after[1]["season"] != season].reset_index(drop=True).equals(keep_g.astype("int64")):
+        raise ValueError("another season's goals changed")
     return after
 
 

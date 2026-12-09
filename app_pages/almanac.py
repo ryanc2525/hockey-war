@@ -175,9 +175,10 @@ def league_map():
                "is the same for every season).") if in_progress(season) else ""
     text_col.markdown(
         f"Every unblocked shot attempt by every NHL skater: {info['games']:,} games, through "
-        f"{short_date(info['through'])}. Each square is 3 ft x 3 ft; the darker the color, the more attempts came "
-        f"from there.{partial} Goals aren't drawn one by one here (there are {info['goals']:,}).\n\n"
-        "The dark area right in front of the net is the **slot**, where most goals come from. The two red patches "
+        f"{short_date(info['through'])}. Each square is 3 ft x 3 ft; the warmer the color (pale pink, red, deep red, "
+        f"then orange and amber for the busiest squares), the more attempts came from there.{partial} Goals aren't drawn one by one here (there are {info['goals']:,}).\n\n"
+        "The orange and amber area right in front of the net is the **slot**, where most goals come from. The two "
+        "deep red patches "
         "farther out are the faceoff circles, a favorite spot for one-timers.\n\n"
         "Pick a player above to see his own map, with every goal he scored.")
 

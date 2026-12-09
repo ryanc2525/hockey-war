@@ -173,3 +173,32 @@ def test_gsax_rebuild(latest):
     mine = table.set_index("playerId")["gsax"]
     again = g.set_index("playerId")["gsax"].round(1).reindex(mine.index)
     assert ((mine - again).abs() <= 0.1 + 1e-9).all()
+
+
+# ---------------------------------------------------------------------------
+# Review fixes (RUN_LOG_2.md, section 8)
+# ---------------------------------------------------------------------------
+def test_blank_gsax_and_a_short_relief_pass(latest):
+    """A goalie who faced no rated shot has a blank GSAx; 1 goal in 45 s of relief is a GAA of 80.00. Both are real."""
+    _, table, meta = latest
+    t = table.copy()
+    t.loc[t.index[0], "gsax"] = float("nan")
+    t.loc[t.index[1], "gaa"] = 80.0
+    assert PGo.check_public_goalies(t, meta)
+
+
+def test_goalie_pool_adds_call_ups_and_uses_the_latest_team(latest):
+    import sys
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from app_pages.latest_forecast import goalie_pool, goalie_table
+    through, table, meta = latest
+    a, b = table.iloc[0], table.iloc[1]
+    p = pd.DataFrame({"playerId": [a["playerId"], 1], "name": [a["name"], "Skater One"], "team": ["XXX", "DET"],
+                      "age": [25.0, 22.0], "ovr": [80, 70], "gp": [3, 3], "position": ["G", "C"]})
+    pool = goalie_pool(p, (through, table, meta))
+    assert pool.set_index("playerId").loc[a["playerId"], "team"] == a["team"]     # stats team wins (latest)
+    assert b["playerId"] in set(pool["playerId"])                                  # not in the entry: still listed
+    assert 1 not in set(pool["playerId"])                                          # skaters never
+    t = goalie_table(pool, (through, table, meta))
+    assert len(t) == len(table) and (t["GP"] > 0).sum() == (table["gp"] > 0).sum()

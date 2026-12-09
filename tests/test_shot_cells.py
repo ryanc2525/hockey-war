@@ -253,3 +253,25 @@ def test_files_equal_a_rebuild_from_the_play_by_play(files):
     pd.testing.assert_frame_equal(c2, cells)
     pd.testing.assert_frame_equal(g2, goals)
     SC.check_shot_cells(cells, goals, meta, SC.pbp_counts(shots))      # exact per player-season totals
+
+
+def test_inset_goal_dots_sit_inside_their_squares():
+    """Review fix: in the own-half inset a square was drawn one square too far toward the end boards."""
+    import re
+    import shot_map as SM
+    cells, goals = [(10, 14, 1), (30, 3, 2)], [(10, 14, 1), (30, 3, 1)]
+    svg = SM.map_svg(cells, goals, 3.0, uid="t")
+    rects = [tuple(map(float, m)) for m in re.findall(
+        r'<rect x="([-\d.]+)" y="([-\d.]+)" width="([-\d.]+)" height="([-\d.]+)" fill="#', svg)]
+    dots = [tuple(map(float, m)) for m in re.findall(
+        r'<circle cx="([-\d.]+)" cy="([-\d.]+)" r="[-\d.]+" fill="' + re.escape(SM.GOAL_FILL), svg)]
+    assert len(dots) == 2
+    for cx, cy in dots:
+        assert any(x <= cx <= x + w and y <= cy <= y + h for x, y, w, h in rects), (cx, cy, rects)
+
+
+def test_a_square_belongs_to_the_half_holding_its_center():
+    """Cell gx=33 covers x -1 to 2: its center is on the attacking side, so it's drawn there, not in the inset."""
+    import shot_map as SM
+    svg = SM.map_svg([(33, 14, 5)], [], 3.0, uid="t")
+    assert "0 attempts" in svg

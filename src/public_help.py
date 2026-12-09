@@ -97,8 +97,8 @@ HELP.update({
     "Shots against": "Shots on goal he faced (saves + goals on shots; the NHL counts a rare goal, like an own goal, as "
                      "a goal against without a shot)",
     "GA": "Goals against: goals scored on him",
-    "SV%": "Save percentage: the share of shots on goal he stopped (saves / shots against). The league average is "
-           "around .900." + SMALL_SAMPLE,
+    "SV%": "Save percentage: the share of shots on goal he stopped (saves / shots against). This season's league "
+           "average is in the note under the table." + SMALL_SAMPLE,
     "GAA": "Goals against average: goals scored on him per 60 minutes he played. Lower is better, but it also "
            "depends a lot on his team's defense." + SMALL_SAMPLE,
     "GSAx": "Goals saved above expected: how many goals he kept out compared with an average goalie facing the same "

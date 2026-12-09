@@ -156,6 +156,19 @@ def proj_text(d, c, digits=0):
     return mid + " (" + whole(d[f"{c}_p10"]) + "-" + whole(d[f"{c}_p90"]) + ")"
 
 
+def goalie_pool(p, stats):
+    """Every goalie to list: the forecast entry's goalies (name, age, preseason OVR) plus any goalie in the stats who
+    isn't in the entry (a call-up; no OVR). Team = the stats' team (his latest) when he has played, else the entry's,
+    so a goalie traded after the entry shows with his new team."""
+    g = p[p["position"] == "G"][["playerId", "name", "team", "age", "ovr", "gp"]].copy()
+    st_ = stats[1].set_index("playerId")
+    g["team"] = g["playerId"].map(st_["team"]).fillna(g["team"])
+    new = stats[1][~stats[1]["playerId"].isin(g["playerId"])]
+    extra = pd.DataFrame({"playerId": new["playerId"], "name": new["name"], "team": new["team"],
+                          "age": float("nan"), "ovr": float("nan"), "gp": new["gp"]})
+    return pd.concat([g, extra], ignore_index=True) if len(extra) else g.reset_index(drop=True)
+
+
 def goalie_table(g, stats):
     """The goalie rows (from the forecast entry: name, age, preseason OVR) with this season's stats joined on
     playerId. GP sits right before the rate stats (SV%, GAA, GSAx): small samples are noisy. Returns (table, number
@@ -167,7 +180,8 @@ def goalie_table(g, stats):
     rec = (rows["w"].fillna(0).astype(int).astype(str) + "-" + rows["l"].fillna(0).astype(int).astype(str) + "-"
            + rows["otl"].fillna(0).astype(int).astype(str))
     t = pd.DataFrame({"Photo": photos(rows["playerId"]), "Goalie": rows["name"], "Team": rows["team"],
-                      "Age": rows["age"].round().astype("Int64"), "Preseason OVR": rows["ovr"],
+                      "Age": rows["age"].round().astype("Int64"),
+                      "Preseason OVR": rows["ovr"].round().astype("Int64"),       # blank for a call-up
                       "GS": rows["gs"].fillna(0).astype("Int64"), "W-L-OTL": rec,
                       "Saves": rows["saves"].fillna(0).astype("Int64"),
                       "Shots against": rows["shots_against"].fillna(0).astype("Int64"),
@@ -178,22 +192,35 @@ def goalie_table(g, stats):
 
 
 def goalie_config(t):
-    """Column settings: numbers right-aligned, SV% as .915, GAA two decimals, GSAx one decimal with a sign."""
-    cfg = column_help(t, numbers=["Age", "Preseason OVR", "GS", "Saves", "Shots against", "GP"])
-    fmt = {"SV%": "%.3f", "GAA": "%.2f", "GSAx": "%+.1f"}
-    for c, f in fmt.items():
-        if c in t.columns:
-            cfg[c] = st.column_config.NumberColumn(c, help=_phelp().help_for(c), format=f)
-    return cfg
+    """Column settings: numbers right-aligned with hover help. The rate stats get no format here: goalie_view shows
+    them (a column_config format would override the Styler's text)."""
+    return column_help(t, numbers=["Age", "Preseason OVR", "GS", "Saves", "Shots against", "GP", "SV%", "GAA",
+                                   "GSAx"])
+
+
+def goalie_view(t):
+    """The table as shown: SV% like hockey writes it (.915), GAA with 2 decimals, GSAx with a sign (+14.0), and a dash
+    for a goalie who hasn't played. The numbers stay underneath, so the headers still sort by number."""
+    blank = "\u2013"
+    texts = {}
+    if "SV%" in t.columns:
+        texts["SV%"] = t["SV%"].map(lambda v: blank if pd.isna(v) else f"{v:.3f}".lstrip("0"))
+    if "GAA" in t.columns:
+        texts["GAA"] = t["GAA"].map(lambda v: blank if pd.isna(v) else f"{v:.2f}")
+    if "GSAx" in t.columns:
+        texts["GSAx"] = t["GSAx"].map(lambda v: blank if pd.isna(v) else f"{v:+.1f}")
+    return shown_as(t, texts)
 
 
 def goalie_note(stats):
     """The caption under a goalie table (it replaces "Goalie projections aren't published yet." where the stats
     show)."""
-    through, _, meta = stats
+    through, table, meta = stats
+    shots = table["shots_against"].sum()
+    league = f" League save percentage this season: {table['saves'].sum() / shots:.3f}.".replace(" 0.", " .") if shots else ""
     gsax = (" GSAx (goals saved above expected) comes from this site's own expected-goals model, built from the NHL's "
             "play-by-play; above 0 = better than an average goalie facing the same shots.") if meta["gsax_published"] else ""
-    return (f"This season's real stats, through {nice(through)} (NHL boxscores).{gsax} GP sits next to the rate stats "
+    return (f"This season's real stats, through {nice(through)} (NHL boxscores).{league}{gsax} GP sits next to the rate stats "
             "(SV%, GAA, GSAx) because small samples are noisy: a few games can make a goalie look very good or very bad. "
             "The forecast doesn't project goalie stats.")
 
@@ -729,10 +756,14 @@ def show_team(entries, latest):
                "game, preseason vs. updated with this season's games. Hover over a column name for more.")
     g = p[(p["team"] == team) & (p["position"] == "G")].sort_values("gp", ascending=False)
     stats = load_goalies(_goalies_stamp())
+    if stats is not None:
+        pool = goalie_pool(p, stats)
+        g = pool[pool["team"] == team]
     if len(g) and stats is not None:
         st.markdown(f"**{team} goalies**")
         gt = goalie_table(g, stats).drop(columns=["Team"]).sort_values(["GP", "Saves"], ascending=False)
-        st.dataframe(gt, hide_index=True, width="stretch", row_height=PHOTO_ROW, column_config=goalie_config(gt))
+        st.dataframe(goalie_view(gt), hide_index=True, width="stretch", row_height=PHOTO_ROW,
+                     column_config=goalie_config(gt))
         st.caption(goalie_note(stats))
     elif len(g):
         st.markdown(f"**{team} goalies**")
@@ -770,6 +801,11 @@ def show_players(E):
             st.dataframe(gt, hide_index=True, width="stretch", height=560, row_height=PHOTO_ROW,
                          column_config=column_help(gt, numbers=["Preseason OVR", "GP"]))
             return
+        d = goalie_pool(p, stats)                                    # call-ups too; team = his latest
+        if teams:
+            d = d[d["team"].isin(teams)]
+        if name.strip():
+            d = d[[_psearch().matches(name, n) for n in d["name"]]]
         gt = goalie_table(d, stats)
         played = gt[gt["GP"] > 0]
         sort = ["GSAx", "GP"] if "GSAx" in gt.columns else ["SV%", "GP"]
@@ -777,8 +813,9 @@ def show_players(E):
         st.caption(f"{int((gt['GP'] > 0).sum())} goalies have played this season, sorted by "
                    f"{'GSAx' if 'GSAx' in gt.columns else 'save percentage'}. Click a column header to sort. "
                    + goalie_note(stats))
-        st.dataframe(gt.rename(columns={"Goalie": "Player"}), hide_index=True, width="stretch", height=560,
-                     row_height=PHOTO_ROW, column_config=goalie_config(gt.rename(columns={"Goalie": "Player"})))
+        gt = gt.rename(columns={"Goalie": "Player"})
+        st.dataframe(goalie_view(gt), hide_index=True, width="stretch", height=560, row_height=PHOTO_ROW,
+                     column_config=goalie_config(gt))
         return
     d = d.assign(so_far_p=d["g"] + d["a"]).sort_values(["so_far_p", "season_p"], ascending=False)
     table = pd.DataFrame({"Photo": photos(d["playerId"]), "Player": d["name"], "Team": d["team"], "Pos": d["position"],

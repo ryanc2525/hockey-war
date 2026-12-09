@@ -135,9 +135,9 @@ def _cells(cv, cells, cell, bins):
             continue
         x0 = RINK_X[0] + gx * cell
         y0 = RINK_Y[0] + gy * cell
-        if (cv.half == 1 and x0 < 0) or (cv.half == -1 and x0 >= 0):
+        if (cv.half == 1) != (x0 + cell / 2 >= 0):             # a square belongs to the half holding its center
             continue
-        a, b = cv.pt(x0 + cell, y0 + cell) if cv.half == 1 else cv.pt(x0, y0 + cell)
+        a, b = cv.pt(x0 + cell, y0 + cell)                      # top-left on screen in both halves (largest x, y)
         out.append(f'<rect x="{_fmt(a - pad)}" y="{_fmt(b - pad)}" width="{_fmt(cell * cv.s + 2 * pad)}" '
                    f'height="{_fmt(cell * cv.s + 2 * pad)}" fill="{color}"/>')
     return "".join(out)
@@ -152,7 +152,7 @@ def _goals(cv, goals, cell, r):
     for gx, gy, n in goals:
         x0 = RINK_X[0] + (gx + 0.5) * cell
         y0 = RINK_Y[0] + (gy + 0.5) * cell
-        if (cv.half == 1 and x0 < 0) or (cv.half == -1 and x0 >= 0):
+        if (cv.half == 1) != (x0 >= 0):                         # x0 is the center here: same rule as the squares
             continue
         for k in range(int(n)):
             dx, dy = GOAL_OFFSETS[k % len(GOAL_OFFSETS)]
@@ -185,14 +185,15 @@ def map_svg(cells, goals, cell, bins=BINS, scale=5.2, inset_scale=1.7, uid="m", 
     total_w = w + gap + iw
     main = _Canvas(scale, 1, 0, 0)
     inset = _Canvas(inset_scale, -1, w + gap, h - ih)
-    own = sum(n for gx, gy, n in cells if RINK_X[0] + gx * cell < 0)
+    own = sum(n for gx, gy, n in cells if RINK_X[0] + (gx + 0.5) * cell < 0)
+    faint_attr = ' opacity="0.45"' if faint else ""
     label_y = h - ih - 8
     out = [f'<svg class="sm-svg" viewBox="-2 -2 {_fmt(total_w + 4)} {_fmt(h + 4)}" width="100%" '
            f'preserveAspectRatio="xMinYMin meet" role="img" aria-label="{html.escape(title or "Shot map")}"'
-           f'{" opacity=\"0.45\"" if faint else ""}>',
+           f'{faint_attr}>',
            _half_svg(main, cells, goals, cell, bins, max(2.6, cell * scale * 0.36), f"{uid}-a", True),
-           f'<text x="{_fmt(w + gap)}" y="{_fmt(label_y - 14)}" font-size="11" fill="{LINE}">{html.escape(own_label)}</text>',
-           f'<text x="{_fmt(w + gap)}" y="{_fmt(label_y)}" font-size="11" fill="{LINE}">{own:,} attempt'
+           f'<text x="{_fmt(w + gap)}" y="{_fmt(label_y - 14)}" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="{LINE}">{html.escape(own_label)}</text>',
+           f'<text x="{_fmt(w + gap)}" y="{_fmt(label_y)}" font-size="11" font-family="Helvetica, Arial, sans-serif" fill="{LINE}">{own:,} attempt'
            f'{"" if own == 1 else "s"}</text>',
            _half_svg(inset, cells, goals, cell, bins, max(1.8, cell * inset_scale * 0.4), f"{uid}-b", False),
            '</svg>']
@@ -228,7 +229,7 @@ LEGEND_CSS = """
 .sm-legend .sm-row {display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; margin:2px 0;}
 .sm-sw {display:inline-flex; align-items:center; gap:3px;}
 .sm-sw i {display:inline-block; width:14px; height:14px; border:1px solid rgba(0,0,0,0.08);}
-.sm-sq {display:inline-block; width:10px; height:10px; background:#e34948; margin-right:4px;}
+.sm-sq {display:inline-block; width:10px; height:10px; background:#ffffff; border:1.5px solid #52514e; margin-right:4px;}
 .sm-goal {display:inline-flex; align-items:center; gap:4px; margin-left:8px;}
 .sm-goal-dot {display:inline-block; width:11px; height:11px; border-radius:50%; background:#111111;
                border:2px solid #ffffff; box-shadow:0 0 0 1px #8f8e88;}
