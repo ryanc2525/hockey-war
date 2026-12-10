@@ -47,3 +47,5 @@ data/almanac_2026-27/
 # Test fixtures and forecast grading (Autonomous Run 1; private)
 data/test_fixtures/
 data/grading/
+# Weekly refresh logs and its 'which steps finished' file (scripts/weekly.py; private, local only)
+logs/
