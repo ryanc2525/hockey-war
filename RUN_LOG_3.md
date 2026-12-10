@@ -168,7 +168,7 @@ by itself (notebook 29 does that, as before).
     exists)", with PUBLISH GSAx: True, r = 0.988). Also run once by hand exactly as Ryan's prompt says:
     `jupyter nbconvert --to notebook --execute --output-dir /tmp/run3_nb notebooks/36_...` and `37_...`
     (61 s and 28 s). `find data app_data -newer <marker>` listed nothing afterwards.
-- **Full suite:** see section 5 for the final count.
+- **Full suite:** 284 passed (section 5).
 
 ## 3. Step 3: keep-awake
 
@@ -232,7 +232,7 @@ names, the `[i/7]` lines and the walkthrough format match; no em dashes or gende
 | Walkthrough: what if `scripts/weekly.py` isn't there yet | Added (merge the pull request first) |
 | `--help` shows test-only options | The description says "You only need --plan and --from; the other options are for the tests." |
 
-After the fixes: `tests/test_weekly.py` 40 public passed + 2 local passed; the full suite: see below.
+After the fixes: `tests/test_weekly.py` 40 public passed + 2 local passed. **The full suite (all tiers): 284 passed in 12 minutes 33 seconds** (242 before this run + 42 new). `find data app_data -newer <start marker>` listed nothing: this run wrote nothing to either folder.
 
 ## 6. Decisions made without Ryan
 
