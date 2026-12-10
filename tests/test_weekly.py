@@ -212,8 +212,8 @@ def test_steps_run_in_order_and_report(repos):
     assert f"Weekly refresh {TODAY} (games through 2026-12-06): " in text
     assert "git push" in text and "Actions tab" in text
     assert (b / "logs" / f"weekly_{TODAY}.log").exists()
-    state = json.loads((b / "logs" / f"weekly_state_{EVIDENCE}.json").read_text())
-    assert set(state["done"]) == {"29", "35", "names", "36", "37"}
+    state = json.loads((b / "logs" / "weekly_state.json").read_text())
+    assert set(state["done"]) == {"29", "35", "names", "36", "37"} and state["started"] == TODAY
     assert git(b, "log", "--oneline").count("\n") == 0              # nothing committed by the runner
 
 
@@ -275,8 +275,37 @@ def test_drift_fails_step_29_and_leaves_the_notebook_alone(repos):
     assert "W1,2026-12-05,8475765,Vladislav Taras,MIN,WSH," in text      # a ready-made example row
     assert f"weekly_{TODAY}_29_failed.ipynb" in text and (b / "logs" / f"weekly_{TODAY}_29_failed.ipynb").exists()
     assert f"Then run the same command again" in text
-    state = b / "logs" / f"weekly_state_{EVIDENCE}.json"
-    assert not state.exists() or "29" not in json.loads(state.read_text())["done"]
+    state = json.loads((b / "logs" / "weekly_state.json").read_text())
+    assert state["attempted"] and "29" not in state["done"]
+    assert "Saved the entry" not in text                             # key lines hidden: the explanation says it all
+
+
+@needs_kernel
+def test_rerun_after_a_drift_block_is_allowed(repos, monkeypatch):
+    """Notebook 29 rewrites app_data/ files even when the save is blocked, so a plain rerun (the next day, too) must
+    not be refused for those changes; a change outside app_data/ and notebooks/ still is."""
+    a, b = repos
+    set_notebook(b, "29", DRIFT_29 + 'open("../app_data/names.csv", "a").write("9,P9,\\n")\n')
+    push_free_sync(a, b)
+    code, _ = run(b, steps_keys=["29", "35"])
+    assert code == 1 and git(b, "status", "--porcelain") != ""
+    set_notebook(b, "29", GOOD["29"], commit=False)                  # stands in for "logged the trade"
+    monkeypatch.setenv("HOCKEY_TODAY", "2026-12-15")                 # rerun on Tuesday: still the same week
+    code, text = run(b, steps_keys=["29", "35"])
+    assert code == 0, text
+    assert order(b) == ["29", "29", "35"]
+    (b / "src" / "stray.py").write_text("x = 1\n")
+    code, text = run(b, steps_keys=["29", "35"])
+    assert code == 2 and "src/stray.py" in text
+
+
+def test_week_window():
+    import tempfile as tf
+    d = Path(tf.mkdtemp()) / "weekly_state.json"
+    W.save_state(d, {"started": "2026-12-14", "attempted": True, "done": {"29": {"finished": "2026-12-14T09:00:00"}}})
+    assert W.load_state(d, "2026-12-18")["done"]                     # 4 days later: same week
+    assert W.load_state(d, "2026-12-19") == {"started": "2026-12-19", "attempted": False, "done": {}}
+    assert W.load_state(d, "2026-12-13")["done"] == {}               # a date before the start: fresh
 
 
 @needs_kernel
@@ -298,7 +327,7 @@ def test_incomplete_day_says_run_later(repos):
     push_free_sync(a, b)
     code, text = run(b)
     assert code == 1 and order(b) == ["29"]
-    assert "run the same command again in a few" in text and "hours" in text
+    assert "Wait a few hours, then run the same command again" in text
 
 
 @needs_kernel
@@ -309,7 +338,32 @@ def test_unknown_error_shows_last_30_lines(repos):
     code, text = run(b, steps_keys=["29", "35", "36"])
     assert code == 1 and order(b) == ["29", "35"]
     assert "The last 30 lines of the real error" in text and "ValueError: boom 42" in text
-    assert f"--from 35" in text
+    assert "Running it again won't fix this by itself" in text and f"logs/weekly_{TODAY}.log" in text
+
+
+@needs_kernel
+def test_cause_comes_from_the_error_not_the_cell_code(repos):
+    """The failing cell's code mentions "days not complete yet" and the printout mentions an HTTP error, but the
+    error itself is a KeyError: that's "unexpected", not "run later" or "a download failed"."""
+    a, b = repos
+    set_notebook(b, "29", marker("29") + 'print("skaters26-27.csv FAILED, kept old  HTTP Error 503")\n'
+                                         '# problems.append("days not complete yet"; "final games without a boxscore")\n'
+                                         '{}["goal_check"]\n')
+    push_free_sync(a, b)
+    code, text = run(b, steps_keys=["29"])
+    assert code == 1
+    assert "Something unexpected went wrong" in text and "KeyError" in text
+    assert "Wait a few hours" not in text and "A download failed" not in text
+
+
+@needs_kernel
+def test_network_error_is_recognized(repos):
+    a, b = repos
+    set_notebook(b, "35", marker("35") + 'import urllib.error\nraise urllib.error.URLError("nodename nor servname '
+                                         'provided, or not known")\n')
+    push_free_sync(a, b)
+    code, text = run(b, steps_keys=["35"])
+    assert code == 1 and "A download failed" in text and "Then run the same command again" in text
 
 
 @needs_kernel
@@ -323,7 +377,7 @@ def test_moneypuck_and_gsax_problems_are_warnings(repos):
     code, text = run(b, steps_keys=["29", "37"])
     assert code == 0, text
     assert order(b) == ["29", "37"]
-    assert "WARNING: The MoneyPuck download failed" in text and "published without GSAx" in text
+    assert "WARNING: MoneyPuck's files didn't update this week" in text and "published without GSAx" in text
 
 
 # ---------------------------------------------------------------------------
@@ -375,9 +429,9 @@ def test_from_unknown_step_is_refused():
 # ---------------------------------------------------------------------------
 # Checks before anything runs
 # ---------------------------------------------------------------------------
-def refused(repo, **kw):
+def refused(repo, argv=(), **kw):
     before = snapshot(repo)
-    code, text = run(repo, **kw)
+    code, text = run(repo, *argv, **kw)
     assert code == 2, text
     assert "Stopped before running anything" in text and order(repo) == []
     assert snapshot(repo).keys() - before.keys() <= {f"logs/weekly_{TODAY}.log"}
@@ -395,6 +449,13 @@ def test_refuses_app_data_changes_on_a_fresh_week(repos):
     a, b = repos
     (b / "app_data" / "names.csv").write_text("changed\n")
     assert "FAIL  No uncommitted changes" in refused(b)
+
+
+def test_from_on_a_fresh_week_still_refuses_old_changes(repos):
+    """--from alone isn't a rerun: last week's uncommitted outputs must not slip into this week's commit."""
+    a, b = repos
+    (b / "app_data" / "names.csv").write_text("last week, never committed\n")
+    assert "FAIL  No uncommitted changes" in refused(b, argv=("--from", "36"))
 
 
 def test_refuses_wrong_branch(repos):
@@ -471,6 +532,13 @@ def test_answer_no_prints_the_checklist_and_runs_nothing(repos):
     assert "Then run this again" in text
 
 
+def test_three_unclear_answers_stop_without_the_checklist(repos):
+    a, b = repos
+    code, text = run(b, answers=["maybe", "dunno", "?"])
+    assert code == 2 and order(b) == [] and "No clear answer, so nothing ran" in text
+    assert "FIRST GAME" not in text
+
+
 def test_no_answer_possible_stops(repos):
     a, b = repos
     code, text = run(b, answers=[])
@@ -511,7 +579,34 @@ def test_commit_list_keeps_app_data_and_notebooks_and_flags_data(repos):
     assert f"Weekly refresh {TODAY} (games through 2026-12-13): forecast, grading" in text
     git(b, "add", "-f", "data/secret.csv")                            # a private file got tracked by mistake
     lines, flagged = W.commit_report(b, TODAY, EVIDENCE)
-    assert flagged == ["data/secret.csv"] and "STOP: something under data/ is tracked" in "\n".join(lines)
+    text = "\n".join(lines)
+    assert flagged == ["data/secret.csv"] and "STOP: git is set to include a file from data/" in text
+    assert "Next:" not in text and "Suggested commit message" not in text and "Don't commit yet" in text
+    lines, _ = W.commit_report(b, TODAY, EVIDENCE, tests_ok=False)
+    assert "Next:" not in "\n".join(lines)
+
+
+def test_partial_files_are_never_in_the_commit_list(repos):
+    a, b = repos
+    (b / "app_data" / "names.csv.partial").write_text("x\n")
+    (b / "app_data" / "names.csv").write_text("changed\n")
+    lines, _ = W.commit_report(b, TODAY, EVIDENCE)
+    text = "\n".join(lines)
+    assert text.split("Files to commit (1):")[1].split("Changed but NOT")[0].split() == ["app_data/names.csv"]
+    assert "  app_data/names.csv.partial" in text.split("Changed but NOT")[1]
+
+
+@needs_kernel
+def test_stop_box_means_exit_1_and_no_next_steps(repos):
+    a, b = repos
+    (b / "data" / "leak.csv").write_text("private\n")
+    git(b, "add", "-f", "data/leak.csv")
+    git(b, "commit", "-q", "-m", "oops")
+    push_free_sync(a, b)
+    code, text = run(b, steps_keys=["36", "report"])
+    assert code == 1
+    assert "STOP: git is set to include a file from data/" in text and "Next:" not in text
+    assert "Finished, but see the STOP box above: don't commit yet." in text
 
 
 def test_keep_awake_report():
@@ -533,6 +628,16 @@ def test_keep_awake_report():
         raise RuntimeError("gh: not logged in")
 
     assert "Couldn't ask GitHub" in W.keep_awake_report(gh=broken, now=now)[0]
+
+
+def test_keep_awake_run_in_progress_is_not_a_failure():
+    now = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+    rows = [{"createdAt": (now - timedelta(hours=i)).isoformat().replace("+00:00", "Z"), "event": "schedule",
+             "status": "completed", "conclusion": "success"} for i in range(1, 150)]
+    rows.append({"createdAt": now.isoformat().replace("+00:00", "Z"), "event": "schedule", "status": "in_progress",
+                 "conclusion": ""})
+    lines = W.keep_awake_report(gh=lambda args: json.dumps(rows), now=now)
+    assert len(lines) == 1, lines
 
 
 def test_keep_awake_report_asks_read_only():

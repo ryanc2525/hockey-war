@@ -52,8 +52,10 @@ Ryan's three additions to the plan (they override anything else here):
      overwrite a notebook". It also catches a notebook kernel left running by VS Code (its own message);
    - the hockey Python is the one running.
 2. **The question:** "Did you update data/sit_out_2026-27.csv and data/trades_2026-27.csv for this week's news?
-   (y/n)". "n" prints a checklist (what each file holds, the row format, where to look, the drift-ack file) and
-   stops without running anything. Anything else asks again. `--yes` skips the question (tests only).
+   (y/n)" (your exact words), with a line above it: "If nothing changed this week, the two files are up to date:
+   answer y." "n" prints a checklist (what each file holds, the row format, where to look, the drift-ack file) and
+   stops without running anything. Anything else asks again; after three unclear answers it stops ("No clear
+   answer, so nothing ran"). `--yes` skips the question (tests only).
 3. **The steps**, each on one line with OK or FAILED and the minutes, followed by the key lines the notebook itself
    printed:
 
@@ -64,15 +66,16 @@ Ryan's three additions to the plan (they override anything else here):
    | names | RUN_LOG.md section 3's exact `PN.export_names(...)` call, from the repo folder | players in names.csv and how many were added |
    | 36 | notebook 36 | results through, "Public: ..." or "already exists", the check |
    | 37 | notebook 37 | through date, Pearson r, "PUBLISH GSAx: True/False", "Wrote" or "Not written" |
-   | tests | `pytest -m "not local"` | the summary line, and any FAILED tests |
+   | tests | `pytest -m "not local"` (shown as "Tests (the ones GitHub runs, plus the private ones)") | the summary line, and any FAILED tests |
    | report | keep-awake count, files to commit, message | |
 
 4. **The report** (read-only): keep-awake's runs in the last 7 days from `gh run list` (a warning under 100;
    hourly would be about 168), the exact files to commit (only under `app_data/` and `notebooks/`), a loud STOP
-   box if anything under `data/` is tracked or changed (except `data/README.md`), other changed files listed
-   separately as "not part of the weekly commit", and a suggested message, e.g. `Weekly refresh 2026-12-14 (games
+   box if anything under `data/` is tracked or changed (except `data/README.md`), other changed files (and any
+   leftover `*.partial` file) listed separately as "not part of the weekly commit", and a suggested message, e.g. `Weekly refresh 2026-12-14 (games
    through 2026-12-13): forecast, Almanac, names, headshots, grading, goalie stats`. Then the reminder: commit in
-   VS Code, push, check the Actions tab.
+   VS Code, push, check the Actions tab. With a STOP box or failed tests there is no message and no "Next:", only
+   "Don't commit yet", and the run ends with exit code 1.
 
 **How a notebook runs.** With nbclient (the library Jupyter's own "run all" uses), the `python3` kernel (the hockey
 Python), in the notebooks/ folder, every cell allowed an hour. Every code cell starts empty, like "Restart & Run
@@ -83,28 +86,41 @@ round-trip byte for byte). The file is written to `logs/` first, then moved into
 notebook is not touched, and the partly run copy is saved as `logs/weekly_<date>_<step>_failed.ipynb` so you can
 open it and see every output.
 
-**Failures, in plain English.** Every failure ends with the exact command to continue.
+**Failures, in plain English.** Every failure ends with the exact command to continue. The cause is read only from
+the error's own name and message (for example `RuntimeError: Stopping before anything runs: days not complete
+yet`), never from the failing cell's code or from what the notebook printed earlier: notebook 29's checks cell
+contains the words "days not complete yet" in its code, so any other error in it would otherwise be blamed on a late
+game (review 1 found this).
 
 | What happened | What it says |
 |---|---|
 | Roster drift (notebook 29 printed "THE SAVE IS BLOCKED" or "Not saved: N roster change(s)") | FAILED. The 4a table, then for each player: add a row to `data/trades_2026-27.csv` (row format, the next free T and W numbers, a ready-made example row from the first player) or to `data/drift_ack_2026-27.csv`; then run again |
-| A game through yesterday isn't final, or a boxscore is missing | Nothing was saved; normal on a game morning; run again in a few hours |
+| A game through yesterday isn't final, or a boxscore is missing | Nothing was saved; wait a few hours, then run the same command again |
 | Download failed (no internet, the NHL's site didn't answer) | Check the connection, wait, run again; the error's last lines |
-| Notebook 37: play-by-play missing | Run notebook 35 again: `--from 35` |
+| Notebook 37: play-by-play missing | The NHL may not have posted a late game yet: wait an hour, then `--from 35` (reruns 35, names, 36, 37) |
 | A cell ran over an hour / the notebook's Python died | What usually causes it, then run again |
-| Anything else | The last 30 lines of the real error |
+| Anything else (also a failed names step or a notebook that can't start) | The last 30 lines of the real error, then: running it again won't fix it by itself; don't change anything, ask for help and share the log |
 | MoneyPuck download failed | WARNING only: the old file was kept |
 | GSAx didn't pass its check | WARNING only: goalie stats published without GSAx |
 
 "Not saved: the entry for ... already exists" (a rerun of a week that already saved) is fine: nothing to do.
 
-**Rerunning.** Each finished step is written to `logs/weekly_state_<evidence date>.json`. Running the same command
-again skips those ("skipped (finished earlier this week ...)") and starts at the step that failed. `--from STEP`
-starts at that step and reruns it and everything after it (STEP is 29, 35, names, 36, 37, tests or report).
-Why this is safe: notebook 29 never overwrites an entry, an update cache or a public snapshot (it says "already
-exists"); notebooks 36 and 37 never overwrite their dated folders; notebook 35 is different, it **replaces** the
-2026-27 rows in place, and for the same date that gives the same rows (it downloads only what's new); names.csv is
-rebuilt from scratch each time.
+**Rerunning.** The week's progress is kept in `logs/weekly_state.json`: the day of the first try, whether steps
+started, and each finished step. It counts for 5 days, so a run that stopped on Monday and is rerun on Tuesday
+continues the same week. Running the same command again skips finished steps ("skipped (finished earlier this
+week, Mon 09:12)") and starts at the step that stopped. `--from STEP` starts at that step and reruns it and
+everything after it (STEP is 29, 35, names, 36, 37, tests or report).
+- On a rerun the "No uncommitted changes" check allows changes under `app_data/` and `notebooks/`. That matters
+  because notebook 29 keeps going after a blocked save: its last cell still rewrites `app_data/simulator/` (with this
+  week's trades and sit-out files) and `app_data/headshots.csv`. Both reviews caught that the first version refused
+  exactly that rerun. `--from` on its own (a fresh week) doesn't loosen the check, so last week's uncommitted files
+  can't slip into this week's commit.
+- Why rerunning is safe: notebook 29 never overwrites an entry, an update cache or a public snapshot (it says
+  "already exists"); its simulator bundle and headshots are rebuilt from the same inputs; notebooks 36 and 37 never
+  overwrite their dated folders; notebook 35 is different, it **replaces** the 2026-27 rows in place, and for the
+  same date that gives the same rows (it downloads only what's new); names.csv is rebuilt from scratch each time.
+- A step rerun on a later day uses that day's date (for example notebook 35 would download Monday's games too). The
+  forecast entry stays the one notebook 29 saved.
 
 **Other options:** `--plan` prints the checks and the steps (and which would be skipped) and runs nothing: no
 question, no caffeinate, no log, no file written. `--repo`, `--notebook-dir` and `--no-fetch` exist only for the
@@ -119,7 +135,7 @@ by itself (notebook 29 does that, as before).
 
 ## 2. Step 2: tests
 
-`tests/test_weekly.py`, 33 tests. No real notebook runs except the last two.
+`tests/test_weekly.py`, 42 tests (40 public, 2 local). No real notebook runs except the last two.
 
 - **A throwaway git repo for each test, with no push.** Repo A plays GitHub; repo B is a clone of A, so B's
   `origin/main` is A's main. "Behind GitHub" = a new commit in A. Repo B has tiny fake notebooks with the real file
@@ -128,8 +144,12 @@ by itself (notebook 29 does that, as before).
 - **What's covered:** the 7 steps run in order and report; a saved notebook is byte-identical apart from outputs
   and execution counts (custom kernelspec and language_info, no cell ids) and ids are kept when present; drift fails
   step 29, leaves the notebook byte for byte as it was, runs nothing later and shows the player, both files and a
-  ready-made row; "already exists" is OK; an incomplete day says to run later; an unknown error shows the last 30
-  lines; MoneyPuck and GSAx problems are warnings; a plain rerun resumes (29 and 35 not run twice); `--from`;
+  ready-made row; a rerun after a drift block (with app_data/ changed, the next day) is allowed, but a stray src/
+  file still blocks; "already exists" is OK; an incomplete day says to run later; an unknown error shows the last 30
+  lines; the cause comes from the error, not the cell's code or earlier printout; a network error is recognized;
+  MoneyPuck and GSAx problems are warnings; a plain rerun resumes (29 and 35 not run twice); `--from`; the 5-day
+  week window; `--from` on a fresh week still refuses old changes; three unclear answers; a STOP box means no
+  "Next:" and exit 1; `.partial` files never in the commit list; a keep-awake run in progress isn't a failure;
   `--plan` changes no file and asks nothing; refusals: uncommitted change, app_data changes on a fresh week, wrong
   branch, Jupyter server, notebook kernel, behind GitHub, ahead of GitHub, wrong Python; a stale `jupyter server
   list` file is ignored; the question (n, no answer, an unclear answer, `--yes`); the commit list (only app_data/
@@ -140,8 +160,10 @@ by itself (notebook 29 does that, as before).
 - **Real dry checks:**
   - `--plan --no-fetch` on the real repo (public test): exits 0, prints the checks and all 7 steps, and git status
     and every notebook's file time are unchanged.
-  - Notebooks 36 and 37 run as copies (marked `local` and private, so neither the weekly run nor CI runs them;
-    skipped unless their dated folder already exists, so they can never write): both say "already exists"
+  - Notebooks 36 and 37 run on the real data in the notebooks/ folder, with the executed copy written to `/tmp`
+    and the tracked notebook untouched (marked `local` and private, so neither the weekly run nor CI runs them;
+    skipped unless their dated folder already exists, so they can never write; the test also checks every file
+    time in data/ and app_data/ is unchanged): both say "already exists"
     (36: "app_data/grading/2026-12-07 already exists; nothing was written"; 37: "Not written (the folder already
     exists)", with PUBLISH GSAx: True, r = 0.988). Also run once by hand exactly as Ryan's prompt says:
     `jupyter nbconvert --to notebook --execute --output-dir /tmp/run3_nb notebooks/36_...` and `37_...`
@@ -173,7 +195,44 @@ by itself (notebook 29 does that, as before).
 
 ## 5. Step 5: independent reviews
 
-(Filled in after the reviews.)
+Two fresh reviewers (subagents that wrote no code, read-only, each with its own checklist) read the branch after
+step 4. Both found the same main bug. Everything below was fixed, with a test where it's behavior.
+
+*Review 1 (code and rules)*: hard limits OK (only `git fetch` changes git state; no deletes; `src/` unchanged; no
+MoneyPuck download added; gh read-only); Ryan's three additions OK; CI tier OK; tests honest and never touch the
+real data/, app_data/ or notebooks/. Findings:
+
+| # | Finding | Done |
+|---|---|---|
+| 1 | A plain rerun after a drift block was refused: notebook 29's last cell still rewrites app_data/simulator/ and headshots.csv, and the state file only counted finished steps | Fixed: the state records that steps started; a rerun that week allows app_data/ and notebooks/ changes; test (drift, fix, rerun the next day) |
+| 2 | The cause was read from the full error text, which holds the failing cell's code ("days not complete yet" is in notebook 29's checks cell; "run notebook 35 first" in notebook 37's) and the earlier printout (a MoneyPuck "HTTP Error 503") | Fixed: only the error's name and message; tests |
+| 3 | Finished steps were remembered per day, not per week (a Tuesday rerun after a Monday stop was a fresh run) | Fixed: one state file, valid 5 days after the first try; test |
+| 4 | `--from` loosened the clean check even on a fresh week | Fixed: only an earlier try this week loosens it; test |
+| 5 | An unstaged rename (" R") would add a mangled path | Fixed (both status letters checked) |
+| 6 | `*.partial` leftovers could be listed under "Files to commit" | Fixed: listed as "not part of the weekly commit"; test |
+| 7 | A keep-awake run still in progress counted as "didn't succeed" | Fixed: only completed runs; test |
+| 8 | nbclient keeps back-to-back prints as separate outputs, Jupyter merges them | Fixed: `coalesce_streams=True` |
+| 9-11 | Docs: the rerun note, "copies into /tmp" (they run on the real data, only the output goes to /tmp), "for the week" | Fixed |
+
+*Review 2 (usability, read as a beginner; ran `--plan`, `--help` and 12 failure cases on throwaway repos)*: step
+names, the `[i/7]` lines and the walkthrough format match; no em dashes or gendered pronouns. Findings:
+
+| Finding | Done |
+|---|---|
+| The rerun after a drift block is refused, and the FAIL advice ("commit or undo") would lead to committing a half-finished week | Fixed (review 1, #1); the advice now says not to commit an earlier run's files and to use `--from` |
+| "Next: ... commit" printed under a STOP box or after failed tests | Fixed: no message or "Next:", "Don't commit yet", exit 1; test |
+| "Run the same command again" after an unknown error, a names failure or a setup failure | Fixed: "Running it again won't fix this by itself ... ask for help and share the log (logs/weekly_<date>.log)"; setup adds "Don't install anything yourself" |
+| Incomplete day, notebook 37, MoneyPuck, GSAx, "to force it", test failure, VS Code kernel ("Restart > Shut Down" doesn't exist), "undo" (Discard Changes can't be undone), "Changed but NOT part" and keep-awake wordings | Reworded as suggested |
+| The question: a week with no news would honestly be "n" | Kept your exact question; added the line "If nothing changed this week, the two files are up to date: answer y." Three unclear answers now stop with "No clear answer" instead of the checklist |
+| The walkthrough example mixed last week's and Monday's dates | Dates moved to Monday's, numbers marked "..." |
+| Drift output repeated the 4a line and the copy note | The notebook's key lines are hidden when the drift explanation follows; one copy note, at the top |
+| Very long lines; jargon ("pytest -m", "tracked", "r below 0.8") | Long messages wrapped at 110 characters; the tests step is "Tests (the ones GitHub runs, plus the private ones)"; STOP box: "git is set to include a file from data/"; GSAx: "didn't match MoneyPuck's closely enough" |
+| Skipped steps showed an ISO timestamp | "Mon 09:12" |
+| Network failure: action before the error | Error first, action last |
+| Walkthrough: what if `scripts/weekly.py` isn't there yet | Added (merge the pull request first) |
+| `--help` shows test-only options | The description says "You only need --plan and --from; the other options are for the tests." |
+
+After the fixes: `tests/test_weekly.py` 40 public passed + 2 local passed; the full suite: see below.
 
 ## 6. Decisions made without Ryan
 
@@ -182,8 +241,8 @@ by itself (notebook 29 does that, as before).
 | 1 | nbclient runs the notebooks | papermill; `jupyter nbconvert --inplace` | papermill isn't installed (installing needs your OK); nbclient is what nbconvert uses inside, and the Python API lets the runner keep the notebook's own file and read every output |
 | 2 | Only outputs and execution counts are copied back into the notebook's own JSON | let nbformat rewrite the file | nbformat can add cell ids and change metadata (your addition 2); this way nothing else can change |
 | 3 | On failure the notebook isn't touched; the run copy goes to logs/ | save the failed run in place | The tracked notebook keeps last week's good outputs; nothing half-finished can get committed |
-| 4 | Finished steps remembered per week (logs/weekly_state_<evidence date>.json); a plain rerun resumes | always rerun everything | Rerunning notebook 29 after it saved would replace its outputs with "already exists" lines and hide what the week's run did |
-| 5 | On a rerun (same week, or `--from`) changes under app_data/ and notebooks/ don't block the check | always require a clean tree | Otherwise a rerun after a failure would always stop, because the earlier steps' outputs aren't committed yet |
+| 4 | Finished steps remembered per week (logs/weekly_state.json, 5 days after the first try); a plain rerun resumes | always rerun everything; per evidence date (the first version) | Rerunning notebook 29 after it saved would replace its outputs with "already exists" lines and hide what the week's run did; a Tuesday rerun belongs to Monday's week |
+| 5 | On a rerun in the same week (steps already started) changes under app_data/ and notebooks/ don't block the check; `--from` alone doesn't loosen it | always require a clean tree | A rerun after a failure would always stop (notebook 29 rewrites app_data/ even after a blocked save); a fresh week must not mix in last week's uncommitted files |
 | 6 | A VS Code notebook kernel (ipykernel) also blocks, with its own message | only Jupyter servers | An open notebook in VS Code can overwrite a file just like Jupyter can |
 | 7 | A `jupyter server list` entry counts only if its port answers | trust the list | On Dec 10 the list showed a server on port 8889 that wasn't running: a leftover file whose old process number had been reused by another program. The file was left alone (never delete files) |
 | 8 | Kernel messages (like "running over TCP without encryption") go to the log, not the screen | show them | They aren't errors and would confuse; the log keeps them |
@@ -193,7 +252,10 @@ by itself (notebook 29 does that, as before).
 | 12 | Kernel tests skip without nbclient/ipykernel; requirements.txt and CI unchanged | add them to requirements.txt or CI | requirements.txt is the live site's install list; the logic tests (checks, report, --plan) still run in CI |
 | 13 | Messages say "the player's first game" | "his first game" | Neutral wording |
 | 14 | Key lines longer than 150 characters are shortened on screen (the log keeps them whole) | show them whole | notebook 35's cards_in_progress.json line is very long |
-| 15 | Exit codes: 0 done or "n", 1 a step or the tests failed, 2 a check failed or no answer | | Lets a later script tell them apart |
+| 15 | Exit codes: 0 done or "n", 1 a step or the tests failed or a STOP box, 2 a check failed or no clear answer | | Lets a later script tell them apart |
+| 16 | The cause of a failure is read only from the error's name and message | the whole error text | The whole text includes the cell's code, which can contain the very words being looked for (review 1) |
+| 17 | Your question kept word for word, with a hint line above it | reword it (review 2's suggestion) | It's your wording from the prompt; the hint answers the "nothing changed" case |
+| 18 | Unknown errors say "ask for help, share the log" instead of "run again" | "run again" everywhere | Rerunning can't fix a real bug and would just fail again (review 2) |
 
 ## 7. Installs
 
@@ -226,7 +288,8 @@ installed and isn't needed.
 
        /opt/anaconda3/envs/hockey/bin/python scripts/weekly.py --plan
 
-   Every check should say PASS, and all 7 steps "will run".
+   Every check should say PASS, and all 7 steps "will run". If it says it can't open file `scripts/weekly.py`, the
+   pull request isn't merged yet (section 10).
 5. **Run it:**
 
        /opt/anaconda3/envs/hockey/bin/python scripts/weekly.py
@@ -234,8 +297,9 @@ installed and isn't needed.
    Type `y` at the question. It takes about 20 to 35 minutes (notebook 35's downloads and the tests are the slow
    parts).
 
-**What a good run looks like** (made on a throwaway copy whose notebooks print exactly what yours printed on
-Dec 8, so the dates are last week's; yours will say 2026-12-13 and Monday's numbers):
+**What a good run looks like.** The format is the script's real output (made on a throwaway copy whose notebooks
+printed what yours printed on Dec 8); the dates are moved to Monday's, and the numbers are last week's or "...", so
+yours will differ:
 
     Weekly refresh, Mon 2026-12-14 (games through 2026-12-13)
     Log: logs/weekly_2026-12-14.log
@@ -248,32 +312,33 @@ Dec 8, so the dates are last week's; yours will say 2026-12-13 and Monday's numb
       PASS  Jupyter is closed
       PASS  Running the hockey Python
 
+    (If nothing changed this week, the two files are up to date: answer y.)
     Did you update data/sit_out_2026-27.csv and data/trades_2026-27.csv for this week's news? (y/n) y
 
     [1/7] Notebook 29: weekly forecast refresh (about 5 to 10 minutes) ...
       29     OK  6.1 min
-        Today 2026-12-08: evidence through 2026-12-07, forecast from 2026-12-08.
+        Today 2026-12-14: evidence through 2026-12-13, forecast from 2026-12-14.
         Sitting out: Simon Edvinsson. Roster changes acknowledged: 0.
         skaters26-27.csv downloaded                3995        4060
         goalies26-27.csv downloaded                 395         405
-        1. Every day through 2026-12-07 is complete and every final game has a boxscore. Postponed so far: 0
+        1. Every day through 2026-12-13 is complete and every final game has a boxscore. Postponed so far: 0
         4a. Playing for a different NHL team than the roster + logged trades say: 0
         Updated 1,348 players and 32 team bonuses in 31 seconds (median effective sample size 2943 of 3,000)
-        Saved the entry ../data/forecast_log/2026-12-07 (1,348 players, 32 teams)
-        - This run used every game through 2026-12-07: 485 games in all, 50 more than the previous entry.
+        Saved the entry ../data/forecast_log/2026-12-13 (1,348 players, 32 teams)
+        - This run used every game through 2026-12-13: ... games in all, ... more than the previous entry.
         - Teams: NJD rose most (+7.0 projected points), DET fell most (-5.8).
         - Detroit now projects to 72.0 points (10th to 90th: 60 to 85) with a 1.7% playoff chance, ...
-        Saved the update cache ../data/simulator_2026-27/updated/2026-12-07
-        Saved the public snapshot ../app_data/forecast/2026-12-07: players.csv 194 KB, ...
-        Public simulator bundle: games through 2026-12-07, 12.4 MB. ...
+        Saved the update cache ../data/simulator_2026-27/updated/2026-12-13
+        Saved the public snapshot ../app_data/forecast/2026-12-13: players.csv 194 KB, ...
+        Public simulator bundle: games through 2026-12-13, 12.4 MB. ...
         Wrote headshots.csv: 1,894 players, 1,847 NHL photos, 47 silhouettes ...
 
     [2/7] Notebook 35: Almanac 2026-27 cards and shot maps (about 5 to 15 minutes; it downloads NHL EDGE data) ...
       35     OK  11.4 min
-        2026-27 through 2026-12-07: 30 team games (median; 27 to 33) of 84
+        2026-27 through 2026-12-13: ... team games (median; ...) of 84
         Check 1 passed: all 940 rows of 2025-26 are byte for byte the same as app_data/cards.csv.
-        Cross-check vs. MoneyPuck: 40,447 vs. 40,437 unblocked shots; players within 2: 100.0% (largest difference 2)
-        app_data/cards.csv: 812 rows for 2026-27, 4,738 other rows unchanged
+        Cross-check vs. MoneyPuck: ... vs. ... unblocked shots; players within 2: 100.0% (largest difference 2)
+        app_data/cards.csv: ... rows for 2026-27, 4,738 other rows unchanged
         ...
         Nothing under data/ is tracked.
 
@@ -294,7 +359,7 @@ Dec 8, so the dates are last week's; yours will say 2026-12-13 and Monday's numb
         PUBLISH GSAx: True (needs r >= 0.8)
         Wrote ../app_data/goalies/2026-12-13
 
-    [6/7] Tests (pytest -m "not local") (about 10 minutes) ...
+    [6/7] Tests (the ones GitHub runs, plus the private ones) (about 10 minutes) ...
       tests  OK  9.0 min
         2xx passed in 540.00s (0:09:00)
 
@@ -321,6 +386,8 @@ Dec 8, so the dates are last week's; yours will say 2026-12-13 and Monday's numb
    roster change:
 
         29     FAILED  4.8 min
+          (This run's copy of the notebook, with every output: logs/weekly_2026-12-14_29_failed.ipynb)
+
           Notebook 29 did NOT save this week's forecast: some players are playing for a different team than
           your files say (notebook 29's list 4a). ...
               4a. Playing for a different NHL team than the roster + logged trades say: 1 (THE SAVE IS BLOCKED ...)
@@ -330,7 +397,8 @@ Dec 8, so the dates are last week's; yours will say 2026-12-13 and Monday's numb
              For example: W6,2026-12-05,8475765,Vladislav Taras,MIN,WSH,"waiver claim; date = first game with WSH"
           Then run the same command again: /opt/anaconda3/envs/hockey/bin/python scripts/weekly.py
 
-   Fix the file, then run the same command again. It starts where it stopped.
+   Fix the file, then run the same command again. It starts where it stopped (the files notebook 29 already changed
+   in app_data/ don't block the rerun). For anything it can't explain, it says to ask for help and share the log.
 7. **Commit:** in VS Code's Source Control panel, stage exactly the files the report lists, paste the suggested
    message, commit, then push (Sync Changes). Open the repo's Actions tab: the "tests" run for your push should
    turn green, and keep-awake should show a run about every hour.

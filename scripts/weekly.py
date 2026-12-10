@@ -17,8 +17,8 @@ What it does, in order:
 What it never does: git add, commit or push; delete anything; change a notebook that failed (the partly run copy
 goes to logs/ instead). Everything it prints is also saved in logs/weekly_<date>.log (logs/ is gitignored).
 
-Rerunning is safe: finished steps are remembered for the week (logs/weekly_state_<evidence date>.json), so the
-same command starts where it stopped. --from STEP starts at that step and reruns everything after it.
+Rerunning is safe: finished steps are remembered for the week (logs/weekly_state.json, for 5 days after the first
+try), so the same command starts where it stopped. --from STEP starts at that step and reruns everything after it.
 
 Test-only options (add-only): --repo, --notebook-dir, --no-fetch, --yes; and main(...)'s keyword arguments.
 """
@@ -30,6 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
 import time
 import traceback
 from contextlib import contextmanager
@@ -78,11 +79,13 @@ STEPS = [
          (r"^Results through", r"already exists; nothing was written", r"^Public:", r"^Newest published report card")),
     Step("37", "Notebook 37: goalie stats and GSAx", "notebook", "37_goalie_stats.ipynb", "about 1 to 2 minutes",
          (r"^Stats through", r"Pearson r =", r"^PUBLISH GSAx", r"^Wrote", r"^Not written")),
-    Step("tests", "Tests (pytest -m \"not local\")", "tests", "", "about 10 minutes"),
+    Step("tests", "Tests (the ones GitHub runs, plus the private ones)", "tests", "", "about 10 minutes"),
     Step("report", "Report: keep-awake and the files to commit", "report", "", "a few seconds"),
 ]
 STEP_KEYS = [s.key for s in STEPS]
 REMEMBERED = {"notebook", "names"}            # steps a rerun skips once they finished this week
+WEEK_DAYS = 5                                 # a rerun within this many days of the first try continues that week
+WRAP = 110                                    # screen width for the script's own messages
 
 
 # ---------------------------------------------------------------------------
@@ -139,6 +142,12 @@ def minutes(seconds):
     return f"{seconds / 60:.1f} min"
 
 
+def wrap(text, first="", rest=None):
+    """The script's own long messages, wrapped for a terminal (notebook lines and tables are never wrapped)."""
+    return textwrap.wrap(text, WRAP, initial_indent=first, subsequent_indent=first if rest is None else rest,
+                         break_long_words=False, break_on_hyphens=False) or [first]
+
+
 def status_paths(repo):
     """Changed and untracked files (gitignored ones left out), as repo-relative paths."""
     code, out = git(repo, "status", "--porcelain=v1", "-uall", "-z", strip=False)   # the leading space matters
@@ -149,7 +158,7 @@ def status_paths(repo):
         item = items[i]
         if len(item) > 3:
             paths.append(item[3:])
-            if item[0] in "RC":           # a rename: the old path follows
+            if "R" in item[:2] or "C" in item[:2]:     # a rename or copy: the old path follows
                 i += 1
         i += 1
     return paths
@@ -241,8 +250,11 @@ def preflight(repo, fetch=True, resuming=False, jupyter_check=find_jupyter, pyth
         elif allowed:
             detail = f"{allowed} file(s) changed by this week's earlier run (kept)"
         checks.append(Check(name, not blocking, detail,
-                            "Commit or undo these first (VS Code's Source Control panel), so this week's changes "
-                            "don't get mixed with them. If they're last week's refresh, commit and push it first."))
+                            "If these are app_data/ or notebooks/ files from an earlier run of this script that "
+                            f"stopped, don't commit them: start again at the step that stopped, e.g. {COMMAND} "
+                            "--from 29. If they're last week's refresh, commit and push it first. Anything else: "
+                            "commit it, or ask for help if you don't know what it is (VS Code's Discard Changes "
+                            "can't be undone)."))
 
     fetch_note = ""
     if fetch:
@@ -281,12 +293,14 @@ def preflight(repo, fetch=True, resuming=False, jupyter_check=find_jupyter, pyth
     servers = [d for kind, d in running if kind == "server"]
     kernels = [d for kind, d in running if kind == "kernel"]
     if servers:
-        checks.append(Check("Jupyter is closed", False, "; ".join(servers[:3]), JUPYTER_MESSAGE + ". Then run this again."))
+        checks.append(Check("Jupyter is closed", False, "; ".join(servers[:3]),
+                            JUPYTER_MESSAGE + ". (If a notebook stays open there, saving it later would erase this "
+                            "week's new results.) Then run this again."))
     elif kernels:
         checks.append(Check("Jupyter is closed", False, "a notebook kernel is running: " + "; ".join(kernels[:3]),
-                            "A notebook is open somewhere (VS Code or Jupyter). Close that notebook's tab (in VS Code: "
-                            "close the tab, or click Restart > Shut Down on its kernel): an open old copy can "
-                            "overwrite a notebook. Then run this again."))
+                            "A notebook is open somewhere. Close every notebook tab in VS Code (that shuts its "
+                            "Python down); in Jupyter use File > Shut Down. If a notebook stays open, saving it later "
+                            "would erase this week's new results. Then run this again."))
     else:
         checks.append(Check("Jupyter is closed", True))
 
@@ -302,7 +316,8 @@ def show_checks(out, checks):
     for c in checks:
         out(f"  {'PASS' if c.ok else 'FAIL'}  {c.name}" + (f": {c.detail}" if c.detail else ""))
         if not c.ok and c.fix:
-            out(f"        What to do: {c.fix}")
+            for line in wrap("What to do: " + c.fix, "        ", "                    "):
+                out(line)
 
 
 # ---------------------------------------------------------------------------
@@ -329,7 +344,8 @@ Then run this again: {COMMAND}
 
 
 def ask(input_fn, out):
-    """True = go ahead, False = stop (checklist shown), None = no answer possible."""
+    """True = go ahead, False = stop (checklist shown), None = no answer possible, "unclear" = 3 unclear answers."""
+    out("(If nothing changed this week, the two files are up to date: answer y.)")
     for _ in range(3):
         try:
             answer = input_fn(QUESTION)
@@ -342,7 +358,7 @@ def ask(input_fn, out):
         if a in ("n", "no"):
             return False
         out("Please type y or n.")
-    return False
+    return "unclear"
 
 
 # ---------------------------------------------------------------------------
@@ -355,6 +371,7 @@ class NotebookRun:
     error: str               # "" or the error's text
     error_kind: str          # "", "cell", "timeout", "kernel", "setup"
     merged: dict             # the notebook's own JSON with the new outputs
+    error_line: str = ""     # the error's name and message only ("RuntimeError: ..."), never the cell's code
 
 
 def _plain(output):
@@ -423,8 +440,9 @@ def execute_notebook(path, cwd=None, timeout=CELL_TIMEOUT, kernel_stderr=None):
         if cell.cell_type == "code":
             cell.outputs, cell.execution_count = [], None
     client = NotebookClient(nb, timeout=timeout, startup_timeout=STARTUP_TIMEOUT, kernel_name="python3",
-                            record_timing=False, resources={"metadata": {"path": str(cwd or path.parent)}})
-    error, kind = "", ""
+                            record_timing=False, coalesce_streams=True,     # one stream per cell, like Jupyter saves
+                            resources={"metadata": {"path": str(cwd or path.parent)}})
+    error, kind, line = "", "", ""
     try:
         client.execute(stderr=kernel_stderr if kernel_stderr is not None else subprocess.DEVNULL)
     except CellTimeoutError as e:
@@ -432,11 +450,12 @@ def execute_notebook(path, cwd=None, timeout=CELL_TIMEOUT, kernel_stderr=None):
     except DeadKernelError as e:
         error, kind = str(e), "kernel"
     except CellExecutionError as e:
-        error, kind = ANSI.sub("", str(e)), "cell"
+        error, kind, line = ANSI.sub("", str(e)), "cell", f"{e.ename}: {e.evalue}"
     except Exception as e:                              # the kernel didn't start, and the like
         error, kind = "".join(traceback.format_exception_only(type(e), e)).strip(), "setup"
+        line = error
     text = printed_text(nb)
-    return NotebookRun(not error, text, error, kind, merge_outputs(raw, nb))
+    return NotebookRun(not error, text, error, kind, merge_outputs(raw, nb), line)
 
 
 def write_atomic(target, text, scratch_dir):
@@ -494,20 +513,21 @@ def next_ids(trades_csv):
     return f"T{nums['T'] + 1}", f"W{nums['W'] + 1}"
 
 
-def judge(step, run, repo):
-    """(ok, warnings, explanation lines) for a notebook step."""
+def judge(step, run, repo, log_name="logs/weekly_<date>.log"):
+    """(ok, warnings, explanation lines, show_key_lines) for a notebook step."""
     warnings, text = [], run.text
-    if "WARNING: at least one MoneyPuck file" in text:
-        warnings.append("The MoneyPuck download failed, so last week's MoneyPuck files were kept. That's a warning, "
-                        "not a stop: they only feed the skater WAR version and the Almanac's MoneyPuck numbers.")
-    elif "WARNING: refresh the MoneyPuck files" in text:
-        warnings.append("The MoneyPuck files are more than a week old (notebook 29's check 3). A warning, not a stop.")
+    if "WARNING: at least one MoneyPuck file" in text or "WARNING: refresh the MoneyPuck files" in text:
+        warnings.append("MoneyPuck's files didn't update this week (the old ones were kept). The run goes on and "
+                        "there's nothing to do; if this shows two weeks in a row, ask for help.")
     if re.search(r"PUBLISH GSAx: False", text):
-        warnings.append("GSAx didn't pass its check this week (r below 0.8 vs. MoneyPuck), so the goalie stats were "
-                        "published without GSAx. A warning, not a stop; the page says so.")
+        warnings.append("Our goalie GSAx didn't match MoneyPuck's closely enough this week, so the goalie stats were "
+                        "published without GSAx (the page says so). The run goes on; nothing to do.")
 
     resume = [f"Then run the same command again: {COMMAND}",
-              f"(it skips the steps that already finished and starts at {step.key}; to force it: {COMMAND} --from {step.key})"]
+              f"(it skips the steps that already finished and starts at {step.key}. To redo a step that already "
+              f"finished: {COMMAND} --from <step>)"]
+    ask_help = ["Running it again won't fix this by itself. Don't change anything; ask for help and share the log",
+                f"({log_name}). After the fix, run the same command again: {COMMAND}"]
 
     if step.key == "29":
         blocked = "THE SAVE IS BLOCKED" in text
@@ -518,7 +538,7 @@ def judge(step, run, repo):
             t_id, w_id = next_ids(repo / "data" / "trades_2026-27.csv")
             lines = ["Notebook 29 did NOT save this week's forecast: some players are playing for a different team than",
                      "your files say (notebook 29's list 4a). Nothing after notebook 29 ran, and notebook 29 itself",
-                     "was left as it was (the run's copy is in logs/)."]
+                     "was left as it was."]
             if table:
                 lines += ["", *("    " + l for l in table)]
             if not_saved and not table:
@@ -526,8 +546,8 @@ def judge(step, run, repo):
             lines += ["", "For each player above, do ONE of these (both files are in data/; open them in VS Code):",
                       "  a) A real trade or waiver claim: add a row to data/trades_2026-27.csv",
                       "       trade_id,date,playerId,name,from_team,to_team,note",
-                      f"     trade_id = {t_id} for a new trade (everyone in it shares the id), {w_id} for a waiver "
-                      "claim; date = the player's first game with the new team."]
+                      f"     trade_id = {t_id} for a new trade (everyone in it shares the id), {w_id} for a waiver claim;",
+                      "     date = the player's first game with the new team."]
             if players:
                 pid, name, now, was, first = players[0]
                 lines.append(f"     For example: {w_id},{first},{pid},{name},{was},{now},\"waiver claim; date = "
@@ -536,40 +556,43 @@ def judge(step, run, repo):
                       "data/drift_ack_2026-27.csv",
                       "       playerId,name,note",
                       "", *resume]
-            return False, warnings, lines
+            return False, warnings, lines, False
 
     if run.ok:
-        return True, warnings, []
+        return True, warnings, [], True
 
-    err = run.error + "\n" + text
+    # Only the error's own name and message decide the cause: the full error text also holds the failing cell's code
+    # (notebook 29's checks cell contains the words "days not complete yet"), and the printout can hold an earlier,
+    # harmless download message.
+    err = run.error_line
     if "days not complete yet" in err or "final games without a boxscore" in err:
         return False, warnings, [
-            "Not every game through yesterday is final in the NHL's data yet (a late game, or the NHL hasn't posted",
-            "a boxscore). Nothing was saved. This is normal on a game morning: run the same command again in a few",
-            f"hours: {COMMAND}"]
+            "A game from last night isn't final yet, or the NHL hasn't posted its boxscore. Nothing was saved.",
+            f"Wait a few hours, then run the same command again: {COMMAND}"], True
     if "run notebook 35 first" in err:
         return False, warnings, [
-            "Notebook 37 needs the play-by-play that notebook 35 downloads, and some games are missing.",
-            f"Run notebook 35 again first: {COMMAND} --from 35"]
+            "Notebook 37 needs every game's play-by-play, and some are missing (the NHL may not have posted a late",
+            f"game yet). Wait an hour, then run: {COMMAND} --from 35",
+            "(that reruns 35, names, 36 and 37, about 20 minutes)"], True
     if re.search(r"URLError|ConnectionError|ConnectTimeout|ReadTimeout|Max retries|Name or service not known|"
                  r"nodename nor servname|Temporary failure in name resolution|Network is unreachable|HTTP Error 5\d\d",
                  err):
-        return False, warnings, ["A download failed: the internet connection dropped, or the NHL's site didn't answer.",
-                                 "Nothing is broken; check your connection and wait a few minutes.", *resume,
-                                 "", "The error, last lines:", *("    " + l for l in last_lines(err, 8))]
+        return False, warnings, ["The error, last lines:", *("    " + l for l in last_lines(run.error, 8)), "",
+                                 "A download failed: the internet connection dropped, or the NHL's site didn't answer.",
+                                 "Nothing is broken; check your connection and wait a few minutes.", *resume], True
     if run.error_kind == "timeout":
         return False, warnings, [f"A cell ran for more than {CELL_TIMEOUT // 60} minutes and was stopped (usually a "
-                                 "download that hung).", *resume]
+                                 "download that hung).", *resume], True
     if run.error_kind == "kernel":
         return False, warnings, ["The notebook's Python stopped unexpectedly (out of memory, or the Mac went to sleep).",
-                                 "Close other big programs.", *resume]
+                                 "Close other big programs.", *resume], True
     if run.error_kind == "setup":
         return False, warnings, ["The notebook couldn't start: " + run.error,
-                                 f"Make sure you started it with the hockey Python: {COMMAND}"]
+                                 "Don't install anything yourself.", *ask_help], True
     return False, warnings, ["Something unexpected went wrong. The last 30 lines of the real error:", "",
                              *("    " + l for l in last_lines(run.error or text, 30)), "",
-                             "Nothing after this step ran. The notebook itself was left as it was; the partly run copy "
-                             "is in logs/ (open it to see every output).", *resume]
+                             "Nothing after this step ran. The notebook itself was left as it was; the partly run copy",
+                             "is in logs/ (open it to see every output).", *ask_help], True
 
 
 def last_lines(text, n):
@@ -644,7 +667,7 @@ def keep_awake_report(gh=None, now=None):
     now = now or datetime.now(timezone.utc)
     since = now - timedelta(days=7)
     args = ["run", "list", "-R", GITHUB_REPO, "--workflow", "keep_awake.yml", "--limit", "400",
-            "--created", f">={since:%Y-%m-%d}", "--json", "createdAt,event,conclusion"]
+            "--created", f">={since:%Y-%m-%d}", "--json", "createdAt,event,status,conclusion"]
     try:
         runs = json.loads((gh or run_gh)(args))
     except Exception as e:
@@ -656,41 +679,45 @@ def keep_awake_report(gh=None, now=None):
     lines = [f"Keep-awake, last 7 days: {len(recent)} runs ({len(sched)} on schedule, {len(good)} succeeded; "
              "hourly would be about 168)."]
     if len(recent) < KEEP_AWAKE_MIN:
-        lines.append(f"  WARNING: fewer than {KEEP_AWAKE_MIN}. GitHub skips scheduled runs when it's busy, and turns "
-                     "the schedule off after 60 days without a commit. Look at the repo's Actions tab > keep-awake: "
-                     "if it says the workflow is disabled, click Enable. (The first week after the hourly change is "
-                     "pushed also counts the old every-4-hours days.)")
-    if len(good) < len(recent):
-        lines.append(f"  {len(recent) - len(good)} run(s) didn't succeed: open them on the Actions tab to see why.")
+        lines += wrap(f"WARNING: fewer than {KEEP_AWAKE_MIN}. If the hourly schedule was merged less than 7 days "
+                      "ago, a low count is expected: check again next week. Otherwise open the repo's Actions tab > "
+                      "keep-awake: if it says the workflow is disabled, click Enable. (GitHub skips scheduled runs "
+                      "when it's busy, and turns schedules off after 60 days without a commit.)", "  ")
+    bad = [r for r in recent if r.get("status", "completed") == "completed" and r.get("conclusion") != "success"]
+    if bad:
+        lines.append(f"  {len(bad)} run(s) didn't succeed: open them on the Actions tab to see why.")
     return lines
 
 
-def commit_report(repo, today, evidence):
-    """(lines, flagged) : the files to commit, warnings about data/, the suggested message."""
+def commit_report(repo, today, evidence, tests_ok=True):
+    """(lines, flagged) : the files to commit, warnings about data/, the suggested message. The "Next:" steps show
+    only when nothing is flagged and the tests passed."""
     paths = status_paths(repo) or []
-    commit = sorted(p for p in paths if in_commit_folders(p))
+    commit = sorted(p for p in paths if in_commit_folders(p) and not p.endswith(".partial"))
     flagged = sorted(p for p in paths if is_flagged_data(p))
     code, tracked = git(repo, "ls-files", "data")
     flagged += sorted(p for p in tracked.splitlines() if code == 0 and is_flagged_data(p) and p not in flagged)
-    other = sorted(p for p in paths if not in_commit_folders(p) and not is_flagged_data(p))
+    other = sorted(p for p in paths if p not in commit and not is_flagged_data(p))
     lines = []
     if flagged:
         lines += ["", "!" * 78,
-                  "!!  STOP: something under data/ is tracked or showing as changed. data/ must stay private.",
+                  "!!  STOP: git is set to include a file from data/, which must stay private:",
                   *(f"!!    {p}" for p in flagged),
-                  "!!  Don't commit it. Ask for help before committing anything this week.",
+                  "!!  Don't commit anything this week until that's fixed: ask for help.",
                   "!" * 78]
     lines += ["", f"Files to commit ({len(commit)}):" if commit else "Nothing to commit under app_data/ or notebooks/."]
     lines += [f"  {p}" for p in commit]
     if other:
-        lines += ["", "Changed but NOT part of the weekly commit (look at them before committing anything):",
+        lines += ["", "Changed but NOT part of the weekly commit (leave these unstaged; ask if you don't know what they are):",
                   *(f"  {p}" for p in other)]
-    if commit:
+    if commit and not flagged and tests_ok:
         lines += ["", "Suggested commit message:", "  " + commit_message(commit, today, newest_forecast(repo) or evidence),
                   "", "Next: in VS Code's Source Control panel, stage exactly the files listed above, paste the message,",
                   "and commit. Then push (the Sync Changes button, or: git push) and open the repo's Actions tab on",
                   "GitHub: the \"tests\" run for your push should turn green. The live site updates itself a few",
                   "minutes after the push."]
+    elif commit:
+        lines += ["", "Don't commit yet: fix what's marked above first (ask for help if you're unsure)."]
     return lines, flagged
 
 
@@ -740,14 +767,17 @@ def start_caffeinate():
 # ---------------------------------------------------------------------------
 # 7. The run
 # ---------------------------------------------------------------------------
-def load_state(path, evidence):
+def load_state(path, today):
+    """This week's state: the run started less than WEEK_DAYS days ago (a run stopped on Monday and rerun on
+    Tuesday is still the same week). Otherwise a fresh week."""
     try:
         s = json.loads(Path(path).read_text(encoding="utf-8"))
-        if s.get("evidence") == evidence:
+        age = (date.fromisoformat(today) - date.fromisoformat(s["started"])).days
+        if 0 <= age < WEEK_DAYS:
             return s
-    except (OSError, ValueError):
+    except (OSError, ValueError, KeyError, TypeError):
         pass
-    return {"evidence": evidence, "done": {}}
+    return {"started": today, "attempted": False, "done": {}}
 
 
 def save_state(path, state):
@@ -760,7 +790,8 @@ def save_state(path, state):
 def parse_args(argv):
     p = argparse.ArgumentParser(
         prog="weekly.py", description="The weekly refresh in one command: checks, notebooks 29, 35, the names.csv "
-        "refresh, 36, 37, the tests, then the list of files to commit. Never commits or pushes.")
+        "refresh, 36, 37, the tests, then the list of files to commit. Never commits or pushes. You only need --plan "
+        "and --from; the other options are for the tests.")
     p.add_argument("--plan", action="store_true", help="show the checks and the steps, run nothing")
     p.add_argument("--from", dest="from_step", choices=STEP_KEYS, metavar="STEP",
                    help="start at this step and rerun everything after it: " + ", ".join(STEP_KEYS))
@@ -781,8 +812,8 @@ def main(argv=None, *, input_fn=input, jupyter_check=None, expected_python=HOCKE
     today = today_iso()
     evidence = evidence_for(today)
     logs = repo / "logs"
-    state_path = logs / f"weekly_state_{evidence}.json"
-    state = load_state(state_path, evidence)
+    state_path = logs / "weekly_state.json"
+    state = load_state(state_path, today)
     out = Out(None if args.plan else logs / f"weekly_{today}.log")
     try:
         return _run(args, repo, nb_dir, steps, keys, today, evidence, logs, state_path, state, out, input_fn,
@@ -803,7 +834,7 @@ def _run(args, repo, nb_dir, steps, keys, today, evidence, logs, state_path, sta
         out(caffeinate())
     out()
 
-    resuming = bool(args.from_step) or bool(state["done"])
+    resuming = bool(state.get("attempted"))      # an earlier try this week (not --from alone: that could be last week's)
     checks = preflight(repo, fetch=not args.no_fetch, resuming=resuming, jupyter_check=jupyter_check,
                        python=python, expected_python=expected_python)
     show_checks(out, checks)
@@ -816,7 +847,8 @@ def _run(args, repo, nb_dir, steps, keys, today, evidence, logs, state_path, sta
         if i < start:
             plan.append((s, "skipped (before --from)"))
         elif not args.from_step and s.kind in REMEMBERED and s.key in state["done"]:
-            plan.append((s, f"skipped (finished earlier this week, {state['done'][s.key]['finished'][:16]})"))
+            when = datetime.fromisoformat(state["done"][s.key]["finished"]).strftime("%a %H:%M")
+            plan.append((s, f"skipped (finished earlier this week, {when})"))
         else:
             plan.append((s, "will run"))
 
@@ -844,13 +876,20 @@ def _run(args, repo, nb_dir, steps, keys, today, evidence, logs, state_path, sta
         if answer is None:
             out("No answer: this needs you at the keyboard. Run it in a terminal and type y or n.")
             return 2
+        if answer == "unclear":
+            out("No clear answer, so nothing ran. Run it again and type y or n.")
+            return 2
         if not answer:
             out(CHECKLIST.rstrip())
             return 0
     out()
+    state["attempted"] = True                    # from here on, a rerun this week continues this one
+    save_state(state_path, state)
+    log_name = str(out.log_path.relative_to(repo)) if out.log_path.is_relative_to(repo) else str(out.log_path)
 
     results = []
     run_failed = False
+    flagged = []
     for i, (s, what) in enumerate(plan, 1):
         if what != "will run":
             out(f"[{i}/{len(plan)}] {s.key:<6} {what}")
@@ -868,14 +907,16 @@ def _run(args, repo, nb_dir, steps, keys, today, evidence, logs, state_path, sta
                 out.log_only(f"--- everything {s.notebook} printed ---\n{run.text}--- end ---")
                 if run.error:
                     out.log_only(f"--- error ---\n{run.error}\n--- end ---")
-                ok, warnings, explain = judge(s, run, repo)
-                lines = key_lines(s, run.text)
+                ok, warnings, explain, show = judge(s, run, repo, log_name)
+                lines = key_lines(s, run.text) if show else []
                 if ok:
                     write_atomic(path, notebook_json(run.merged), logs)
                 else:
                     copy = logs / f"weekly_{today}_{s.key}_failed.ipynb"
                     write_atomic(copy, notebook_json(run.merged), logs)
-                    lines += ["", *explain, f"(partly run copy: {copy.relative_to(repo) if copy.is_relative_to(repo) else copy})"]
+                    lines += ([""] if lines else []) + \
+                        [f"(This run's copy of the notebook, with every output: "
+                         f"{copy.relative_to(repo) if copy.is_relative_to(repo) else copy})", ""] + explain
         elif s.kind == "names":
             try:
                 lines = run_names(repo)
@@ -884,26 +925,26 @@ def _run(args, repo, nb_dir, steps, keys, today, evidence, logs, state_path, sta
                 lines = ["The names.csv refresh failed. The last lines of the real error:",
                          *("    " + l for l in last_lines(traceback.format_exc(), 30)),
                          "names.csv was left as it was (it's written to a temporary file first).",
-                         f"Then run the same command again: {COMMAND}"]
+                         "Running it again won't fix this by itself. Don't change anything; ask for help and share "
+                         "the log", f"({log_name}). After the fix, run the same command again: {COMMAND}"]
                 out.log_only(traceback.format_exc())
         elif s.kind == "tests":
             ok, lines, full = run_tests(repo)
             out.log_only(f"--- pytest output ---\n{full}\n--- end ---")
             if not ok:
-                lines += ["Some tests failed: don't commit this week's files yet. The full output is in the log.",
-                          f"After a fix: {COMMAND} --from tests"]
+                lines += ["Some tests failed: don't commit this week's files yet. Ask for help and share the log",
+                          f"({log_name}, it has the full test output). After the fix: {COMMAND} --from tests"]
         elif s.kind == "report":
             lines = keep_awake_report(gh=gh)
-            more, flagged = commit_report(repo, today, evidence)
+            more, flagged = commit_report(repo, today, evidence, tests_ok=not run_failed)
             lines += more
-            if run_failed:
-                lines += ["", "The tests failed above: fix that before committing."]
         secs = time.time() - t0
         out(f"  {s.key:<6} {'OK' if ok else 'FAILED'}  {minutes(secs)}")
         for line in lines:
             out("    " + line if line else "")
         for w in warnings:
-            out("    WARNING: " + w)
+            for line in wrap("WARNING: " + w, "    ", "             "):
+                out(line)
         results.append((s.key, "OK" if ok else "FAILED", secs))
         if ok and s.kind in REMEMBERED:
             state["done"][s.key] = {"finished": datetime.now().isoformat(timespec="seconds"), "minutes": round(secs / 60, 1)}
@@ -920,6 +961,9 @@ def _run(args, repo, nb_dir, steps, keys, today, evidence, logs, state_path, sta
                                 for k, st, sec in results))
     if run_failed:
         out("Finished, but the tests failed: don't commit yet.")
+        return 1
+    if flagged:
+        out("Finished, but see the STOP box above: don't commit yet.")
         return 1
     out("Finished. Nothing was committed or pushed: that's yours to do (see above).")
     return 0

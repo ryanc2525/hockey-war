@@ -361,7 +361,7 @@ The [`tests/`](tests/) folder has three tiers:
 
 - **Public** (runs on GitHub on every push, with only the files the repo tracks, like the live site): every public file passes its allowlist (nothing from MoneyPuck or `data/` can slip out), the HTML card shows exactly the numbers of the original card (1,052 player-seasons), the Compare marker, the shot-map squares and their weekly update, goalie stats, numeric sorting, accent-blind search on every page, a hover description for every column, win probabilities add up and match simulation, standings and playoff tiebreaks, the Franchise page's lineup checks, box scores that add up to every game, name spellings, the forecast report card, the weekly refresh command (on tiny fake notebooks in a throwaway git repo: order, checks, failures, rerunning), and every app page loading without an error.
 - **Private** (needs `data/`, runs on my computer): the simulator reproduces a saved run bit for bit, every weekly update cache rebuilds its forecast exactly, the published report card equals a fresh grading, the shot-map squares equal a fresh count from the play-by-play, and goalie stats and GSAx equal a fresh build.
-- **Local:** a copy of the repo with no `data/` folder, built from git, passes the public tier; and copies of notebooks 36 and 37 run into `/tmp` and change nothing.
+- **Local:** a copy of the repo with no `data/` folder, built from git, passes the public tier; and notebooks 36 and 37, run on the real data with their output saved to `/tmp` (the tracked notebooks untouched), say "already exists" and change nothing.
 
 ```bash
 python -m pytest                                    # everything
