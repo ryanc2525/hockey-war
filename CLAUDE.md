@@ -306,14 +306,47 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   data/grading/<date>/games.csv (ignored). The Latest forecast page's "How accurate has this been?" expander reads
   the newest folder (hidden with a note if none); "Too few games to tell yet" when the forecast's interval overlaps
   a rival's.
-- scripts/keep_awake.py + .github/workflows/keep_awake.yml: Playwright (pinned 1.65.3) visits the live site every 4
-  hours (cron "23 */4 * * *" + manual run) and clicks "Yes, get this app back up!" if it is asleep. Works only after
-  a push; GitHub pauses schedules after 60 days without repo activity.
-- WEEKLY ROUTINE, in this order: notebook 29, then notebook 35 (Almanac 2026-27), then the names.csv refresh command
-  (PN.export_names above), then notebook 36, then notebook 37 (goalie stats). Then commit app_data/forecast/,
-  app_data/simulator/, app_data/headshots.csv, app_data/cards.csv and the other Almanac files (shot_grid.csv,
-  shot_totals.csv, shot_cells.csv, goal_cells.csv, shot_cells.json, cards_in_progress.json), app_data/names.csv,
-  app_data/grading/ and app_data/goalies/.
+- scripts/keep_awake.py + .github/workflows/keep_awake.yml: Playwright (pinned 1.65.3) visits the live site every
+  hour (cron "17 * * * *" since Run 3; was "23 */4 * * *", which got only 2 of ~12 scheduled runs Dec 8-10) + manual
+  run, and clicks "Yes, get this app back up!" if it is asleep. Works only after a push; GitHub pauses schedules
+  after 60 days without repo activity and may skip runs (weekly.py's report counts them, warns under 100 in 7 days).
+- scripts/weekly.py (Autonomous Run 3, branch auto-run-3, RUN_LOG_3.md): the weekly routine in one command,
+  `/opt/anaconda3/envs/hockey/bin/python scripts/weekly.py`. Preflight (stops on any FAIL): branch main, tree clean
+  (on a rerun within the same week, i.e. after an earlier try started steps, changes under app_data/ and notebooks/
+  are allowed; --from alone doesn't loosen it), git fetch + main
+  == origin/main, no Jupyter (ps for jupyter lab/notebook/server or ipykernel_launcher, plus `jupyter server list`
+  entries whose port answers; a stale runtime file is ignored), sys.executable = the hockey python. Then the y/n
+  question about data/sit_out_2026-27.csv and data/trades_2026-27.csv ("n" prints a checklist, exits 0). Steps:
+  29, 35, names (RUN_LOG.md section 3's PN.export_names call, run from the repo folder), 36, 37, tests
+  (pytest -m "not local"), report. Notebooks run with nbclient (papermill isn't installed), kernel python3, cwd =
+  notebooks/, cell timeout 1 h; on success ONLY each code cell's outputs and execution_count are copied into the
+  notebook's own JSON (metadata, kernelspec, language_info, cell ids or their absence unchanged; written indent 1,
+  ensure_ascii False, trailing newline, atomic replace via logs/). On failure the notebook is untouched and the run
+  copy goes to logs/weekly_<date>_<step>_failed.ipynb. Notebook 29 counts as FAILED when it prints "THE SAVE IS
+  BLOCKED" or a "Not saved" line other than "already exists" (drift; note cell 23 still rewrites app_data/simulator/
+  and headshots.csv after a blocked save, hence the rerun rule above). Causes are read ONLY from the error's
+  ename/evalue (CellExecutionError), never the cell code or printout. Translations: drift (players, rows for
+  trades/drift_ack, next T/W ids), day not complete, network, 37's "run notebook 35 first", timeout, dead kernel,
+  else the last 30 error lines; warnings only: MoneyPuck "FAILED, kept old", "PUBLISH GSAx: False". Finished
+  steps are remembered in logs/weekly_state.json ({started, attempted, done}; valid for 5 days after "started", so a
+  Tuesday rerun continues Monday's week; plain rerun resumes; --from STEP reruns from there). Unknown errors, names
+  and setup failures say "ask for help, share the log". nbclient coalesce_streams=True (one stream per cell).
+  Report (read-only): keep-awake runs in 7 days via gh (in-progress runs aren't failures), the files to commit (only
+  app_data/ and notebooks/, never *.partial), a loud STOP if data/ (except data/README.md) is tracked or changed
+  (then no "Next:" steps and exit 1; also none when the tests failed), a suggested message "Weekly refresh <date> (games
+  through <newest forecast entry>): ...". Never git add/commit/push. macOS: caffeinate -i -w <pid> on a real run.
+  Flags: --plan (runs nothing, asks nothing, writes nothing), --from {29,35,names,36,37,tests,report}, --yes and
+  --repo/--notebook-dir/--no-fetch (tests only). Log: logs/weekly_<date>.log (logs/ gitignored). Kernel stderr goes
+  to the log. HOCKEY_TODAY works like notebook 29's. Tests: tests/test_weekly.py (throwaway git repos, no push:
+  A plays GitHub, B is its clone; fake notebooks; kernel tests skip without nbclient/ipykernel, as in CI; the two
+  `local` + private tests run real notebooks 36/37 on the real data with the executed copy written to /tmp, skipped
+  if the dated folder is missing, and check data/ and app_data/ file times are unchanged).
+- WEEKLY ROUTINE: `/opt/anaconda3/envs/hockey/bin/python scripts/weekly.py`, which runs, in this order: notebook
+  29, notebook 35 (Almanac 2026-27), the names.csv refresh command (PN.export_names above), notebook 36, notebook 37
+  (goalie stats), then the tests, and lists the files to commit: app_data/forecast/, app_data/simulator/,
+  app_data/headshots.csv, app_data/cards.csv and the other Almanac files (shot_grid.csv, shot_totals.csv,
+  shot_cells.csv, goal_cells.csv, shot_cells.json, cards_in_progress.json), app_data/names.csv, app_data/grading/,
+  app_data/goalies/ and the executed notebooks. Ryan commits in VS Code, pushes, and checks the Actions tab.
 - Branch auto-run-1: Autonomous Run 1 (tests/CI, notebooks 33 and 36, names fix, keep-awake, docs). RUN_LOG.md is
   its plain-English record (decisions, installs, next steps, study guide).
 
