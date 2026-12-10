@@ -67,7 +67,7 @@ STEPS = [
     Step("29", "Notebook 29: weekly forecast refresh", "notebook", "29_weekly_refresh.ipynb", "about 5 to 10 minutes",
          (r"^Today \d", r"^Sitting out", r"26-27\.csv\s+(downloaded|skipped|FAILED)", r"^WARNING", r"^1\. Every day",
           r"^4a\.", r"^Updated [\d,]+ players", r"^Saved the entry", r"^Not saved", r"^Saved the update cache",
-          r"already exists", r"^Saved the public snapshot", r"^Public simulator bundle", r"^Wrote headshots",
+          r"^(An entry|The update cache|The public snapshot) .*already exists", r"^Saved the public snapshot", r"^Public simulator bundle", r"^Wrote headshots",
           r"^- (This run used|Detroit now|Teams:)")),
     Step("35", "Notebook 35: Almanac 2026-27 cards and shot maps", "notebook", "35_almanac_2026-27.ipynb",
          "about 5 to 15 minutes; it downloads NHL EDGE data",
@@ -320,9 +320,9 @@ OK, nothing ran. Update these two files first (both are in data/, private; open 
      Example: W6,2026-12-05,8478402,Some Player,MIN,WSH,"waiver claim Dec 3; date = first game with WSH"
 
 Where to look: the NHL's transactions and injury news (nhl.com/news) and the teams' injury reports.
-A player's playerId is the number at the end of his nhl.com page address (nhl.com/player/...-8478402).
+A playerId is the number at the end of the player's nhl.com page address (nhl.com/player/...-8478402).
 If notebook 29 later says a player is on a different team and it's not a real move you want modeled, you can
-list him in data/drift_ack_2026-27.csv instead (playerId,name,note).
+list the player in data/drift_ack_2026-27.csv instead (playerId,name,note).
 
 Then run this again: {COMMAND}
 """
@@ -452,7 +452,8 @@ def write_atomic(target, text, scratch_dir):
 # ---------------------------------------------------------------------------
 def key_lines(step, text):
     pats = [re.compile(p) for p in step.keep]
-    return [line.rstrip() for line in text.splitlines() if any(p.search(line.strip()) for p in pats)]
+    lines = [line.rstrip() for line in text.splitlines() if any(p.search(line.strip()) for p in pats)]
+    return [l if len(l) <= 150 else l[:146] + " ..." for l in lines]          # the log keeps the whole line
 
 
 def drift_block(text):
@@ -526,7 +527,7 @@ def judge(step, run, repo):
                       "  a) A real trade or waiver claim: add a row to data/trades_2026-27.csv",
                       "       trade_id,date,playerId,name,from_team,to_team,note",
                       f"     trade_id = {t_id} for a new trade (everyone in it shares the id), {w_id} for a waiver "
-                      "claim; date = his first game with the new team."]
+                      "claim; date = the player's first game with the new team."]
             if players:
                 pid, name, now, was, first = players[0]
                 lines.append(f"     For example: {w_id},{first},{pid},{name},{was},{now},\"waiver claim; date = "
