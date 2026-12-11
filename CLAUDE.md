@@ -287,6 +287,17 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   Mundlak terms (player mean age, age^2); aging centered like nb15 (chosen on training). NUTS 4 x 1000. Result: 0.2697
   test (worse than nb18, +0.0032 [+0.0016, +0.0047]); stacking weight 0; better 80% coverage (0.784 vs 0.770).
   2009 target doesn't converge (one-season window; documented). Needs pymc 6.4 + arviz 1.3 (hockey env only).
+- src/young_players.py + notebook 39 + RESEARCH_39.md (Research Run 4, branch auto-run-4; RESEARCH ONLY, exploratory,
+  nothing imports it; reads data/, writes nothing): young players vs. draft pedigree. Plan pre-registered in notebook
+  section 0 (commit d77dd29) before any code. Rookie = first NHL season with 40+ GP (24/34/28 in 2012/2019/2020), age
+  <= 25 on Feb 1, from career_totals NHL rows; tiers top 10 / 11-end of round 1 / rounds 2-3 / rounds 4+ / undrafted.
+  Part 1: year 2 GAR/60 on nb18's test rows (bayes_talent.baselines, checked): repeat, draft only, nb18, nb18 + rookie
+  finishing luck (no gain); breakout = z > 1.2816 vs nb18 (luck_fit miss size), (d)'s flag has no skill. Part 2: no
+  slump beyond regression (nb18 miss vs other <= 25). Part 3: OLS of next TOI/GP and next GAR/60 (standardized within
+  F/D, same rows) on current performance + log pick + controls; compare log-pick coefficients (A) and exchange rates
+  (B), bootstrap by player; key sensitivity = nb15 walk-forward talent as the control (never nb18: its prior has draft
+  position). Recommended full study: part 3. Never prints MoneyPuck columns per player. Tests: tests/test_young_players.py
+  (synthetic, public tier).
 - src/public_names.py + app_data/names.csv (TRACKED, playerId, name, variants from the saved NHL profiles): display
   fix for MoneyPuck's accent damage ("Sttzle", "Stutzle" -> Stützle). fix_name replaces a name only if it equals an
   ACCENTED NHL spelling with its accented letters deleted or folded; real name differences (Mitch/Mitchell) stay.
