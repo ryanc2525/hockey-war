@@ -64,21 +64,19 @@ Sources that could not be opened are listed at the end as **not verified** and a
   [doi.org/10.2307/2393794](https://doi.org/10.2307/2393794) (JSTOR). Checked from the article's own text in a
   copy at [gwern.net](https://www.gwern.net/doc/psychology/cognitive-bias/sunk-cost/1995-hoang.pdf) (the JSTOR link
   resolves but blocked the automated reader). Sample: 241 players taken in the first two rounds of the 1980-1986 NBA
-  drafts. Performance was controlled with three indices built by factor analysis ("scoring", "toughness",
+  drafts who received contracts and played at least two years. Performance was controlled with three indices built by factor analysis ("scoring", "toughness",
   "quickness"), plus injuries, trade status and position. Finding: higher picks got more playing time and stayed in
   the league longer, even after those controls. This is the classic reference, confirmed exactly.
 - **Camerer, C. F., and Weber, R. A. (1999).** "The econometrics and behavioral economics of escalation of
   commitment: a re-examination of Staw and Hoang's NBA data." *Journal of Economic Behavior & Organization* 39(1),
   59-82. [IDEAS record](https://ideas.repec.org/a/eee/jeborg/v39y1999i1p59-82.html). Checked from the abstract. After
-  testing rational explanations (for example, that teams learn about a player's skill from his draft slot), the
-  escalation effect "persists, although it is weaker", in both size and how long it lasts.
+  testing alternative, rational explanations, the escalation effect "persists, although it is weaker", in both size and how long it lasts.
 - **Leeds, D. M., Leeds, M. A., and Motomura, A. (2015).** "Are Sunk Costs Irrelevant? Evidence from Playing Time
   in the National Basketball Association." *Economic Inquiry* 53(2), 1305-1316.
   [IDEAS record](https://ideas.repec.org/a/bla/ecinqu/v53y2015i2p1305-1316.html); working paper:
   [IZA DP 7801](https://iza.org/publications/dp/7801). Checked from the abstracts. A regression discontinuity design
   (players just above vs. just below a draft cutoff, like the end of the lottery or of round 1), with time lost to
-  injury and suspension accounted for. Finding: teams give no more time to highly drafted players. The best-designed
-  NBA study finds no anchoring.
+  injury and suspension accounted for. Finding: teams give no more time to highly drafted players. A design built to separate cause from correlation, and it finds no anchoring in the NBA.
 - **Keefer, Q. A. W. (2017).** "The Sunk-Cost Fallacy in the National Football League." *Journal of Sports
   Economics* 18(3), 282-297. [IDEAS record](https://ideas.repec.org/a/sae/jospec/v18y2017i3p282-297.html). Checked
   from the abstract. A regression discontinuity at the round 1 / round 2 cutoff: a 10% higher salary cap value means
@@ -112,10 +110,10 @@ part 3 of this notebook probes. (The search was broad but not exhaustive; "found
 
 ### Part 1: predicting young players, signal vs. luck
 
-- **Shooting percentage is mostly luck in one season.** JFresh, "Percentage Luck in Hockey, Explained" (Nov 14,
+- **Shooting percentages swing a lot from season to season (team and on-ice).** JFresh, "Percentage Luck in Hockey, Explained" (Nov 14,
   2020), [jfresh.substack.com](https://jfresh.substack.com/p/percentage-luck-in-hockey-explained). Checked from the
   page. Team shooting and save % have "weak repeatability from one year to another"; of 138 skaters above an 11%
-  on-ice shooting % in ten years, only five repeated it.
+  on-ice shooting % in ten years, only five repeated it. It also shows individual 5-on-5 shooting % being projected well back toward average.
 - **Aging and development.** EvolvingWild (Hockey Graphs), "A New Look at Aging Curves for NHL Skaters", parts
   [1](https://hockey-graphs.com/2017/03/23/a-new-look-at-aging-curves-for-nhl-skaters-part-1/) and
   [2](https://hockey-graphs.com/2017/04/10/a-new-look-at-aging-curves-for-nhl-skaters-part-2/) (March and April
@@ -182,7 +180,7 @@ season in the WAR history wasn't really his first isn't miscounted.
 | Rookie seasons, 2008-09 to 2025-26 | 1,205 (805 forwards, 400 defensemen) |
 | Rookies whose year 2 is complete (rookie season up to 2024-25) | 1,139 |
 | ... with a year 2 in the NHL | 1,081 |
-| ... with 300+ minutes in year 2 (the rows a projection is scored on) | 929 |
+| ... with 300+ minutes in year 2 | 929 (part 1 scores 787 of them: those whose year 2 is one of notebook 18's target seasons, which leave out the short 2012-13, 2019-20 and 2020-21) |
 | Rookies whose year 3 is complete (rookie season up to 2023-24) | 1,087 |
 | ... with a year 3 in the NHL | 967 |
 | Stricter rule (25 or fewer NHL games before the rookie season) | 921 of 1,205 |
@@ -195,7 +193,7 @@ By draft tier: top 10: 174; pick 11 to the end of round 1: 258; rounds 2-3: 358;
 | Ice time per game | Yes (all situations, from the WAR table) |
 | Shooting %, expected goals, on-ice shooting % | Yes, from the MoneyPuck season files (used only inside aggregates; coverage 97% to 100% of skater-seasons) |
 | Points | Yes, NHL points from the profiles |
-| A talent model to compare with | Yes: notebook 18 (rebuilt exactly: test errors 0.27318 and 0.26653) and notebook 15 |
+| A talent model to compare with | Yes: notebook 18 and notebook 15, rebuilt and matched to their reported test errors to 1e-4 (notebook 15: 0.27318; notebook 18: 0.26653) |
 | **Linemate quality** | **No.** There is no shift data in `data/`. Part 3 uses a team-level stand-in (the team's same-position GAR) |
 | Injuries, contracts, waiver status, coach changes | No |
 
@@ -292,7 +290,9 @@ same seasons.
 - **No sophomore slump beyond regression to the mean**, overall. The point estimate is small and the interval
   includes zero comfortably. The stricter rookie rule gives the same answer (-0.007, -0.051 to +0.035).
 - One tier of five (rounds 2-3) has an interval that just excludes zero, in the "better than expected" direction.
-  With five tiers tested, one at this level is about what chance alone would produce, so it is not a finding.
+  With five tiers tested, the chance that at least one excludes zero by luck alone is roughly one in four (if they
+  were independent), so on its own this is not a finding. In the secondary check below, the same tier's sophomores
+  fall short of notebook 15 instead (-0.044, -0.083 to -0.004), though no more than other young players in that tier.
 - **Secondary (notebook 15, which has no draft input, all seasons, 787 sophomores):** overall -0.018 (-0.037 to
   +0.004). By tier, top-10 sophomores beat notebook 15 (+0.061, +0.008 to +0.111) and undrafted ones fell short
   (-0.099, -0.167 to -0.029), but other young players in the same tiers show the same pattern (the differences all
@@ -324,8 +324,9 @@ coefficient = earlier picks get more.**
 | (B) exchange rate, performance model | -0.027 (-0.061 to +0.006) | -0.009 (-0.023 to +0.004) |
 | (B) difference | **-0.067 (-0.118 to -0.018)** | **-0.028 (-0.049 to -0.008)** |
 
-In minutes: with the same current GAR/60, a pick-10 player gets about **0.75 more minutes per game** next season
-than a pick-100 player (0.71 with the notebook 15 control). Next season's GAR/60 barely depends on draft position
+In minutes: with the same current GAR/60, the model predicts about **0.75 more minutes per game** next season for a
+pick-10 player than for a pick-100 player (0.71 with the notebook 15 control). That is an association, not a measured
+cause. Next season's GAR/60 barely depends on draft position
 once current performance is known.
 
 **Why the notebook 15 version is the one to trust more (errors-in-variables).** One season of GAR/60 measures
@@ -341,8 +342,8 @@ What actually changed with the better control: **the log(pick) coefficients bare
 artifact of a noisy control, at least not one that notebook 15's smoother measure fixes. The exchange rates (B)
 shrink, but only because notebook 15's talent numbers have a narrower spread than single-season GAR/60, so each unit
 is "worth more" (its coefficient is 2.76 to 3.03 instead of 1.13 to 1.21). Exchange rates are in units of the control,
-so they compare models within a version, not across versions. Within each version the ice time rate is about 3.5 to
-4 times the performance rate, and the difference excludes zero in both.
+so they compare models within a version, not across versions. Within each version the ice time rate is about 3.5 times (main) and
+4.1 times (notebook 15 control) the performance rate, and the difference excludes zero in both.
 
 **Sensitivities (all from the notebook):**
 
@@ -351,7 +352,7 @@ so they compare models within a version, not across versions. Within each versio
 | 1. Add current ice time per game | -0.012 (-0.056 to +0.030) | -0.040 (-0.101 to +0.016) |
 | 2. Points per 60 instead of GAR/60 | -0.029 (-0.076 to +0.017) | -0.047 (-0.106 to +0.010) |
 | 4. Add team depth | -0.070 (-0.124 to -0.015) | -0.062 (-0.111 to -0.013) |
-| 6 + 1. Notebook 15 control + current ice time | -0.014 (-0.056 to +0.029) | -0.018 (-0.042 to +0.007) |
+| 6 + 1. Notebook 15 control + current ice time (extra, beyond the plan) | -0.014 (-0.056 to +0.029) | -0.018 (-0.042 to +0.007) |
 | Stricter rookie rule, main | -0.090 (-0.153 to -0.035) | -0.080 (-0.137 to -0.029) |
 | Stricter rookie rule, notebook 15 control | -0.091 (-0.151 to -0.034) | -0.033 (-0.055 to -0.012) |
 
@@ -368,7 +369,8 @@ so they compare models within a version, not across versions. Within each versio
   +0.545) vs +0.088 SD of performance (-0.047 to +0.215), difference +0.271 (+0.072 to +0.481). Other tiers'
   differences are small and include zero. Same with the notebook 15 control (difference +0.273, +0.053 to +0.476).
 - **Team depth** changes nothing much.
-- **Survival (does he stay in the NHL next season?):** draft position doesn't predict it once performance is known
+- **Survival (does he stay in the NHL next season?):** (the notebook 15 version of this model is an extra beyond the
+  plan; both agree) draft position doesn't predict it once performance is known
   (log(pick) +0.003, -0.009 to +0.015; base rate 87.5%). Unlike Staw and Hoang's NBA result, there is no sign here
   that high picks are kept around longer for the same play. (Part 2's dropout table shows top picks do keep their
   spot more often, but this model says their play explains it.)
@@ -417,7 +419,8 @@ game for 2026-27 from his rookie season; he is playing 18.23. Notice that notebo
 rookie GAR/60 (0.255 vs 0.188), and above the draft-only rule (0.130): the model didn't hold his draft slot against
 him much. **Where they sit:** Kasper is one of part 2's "top 10" sophomores below the model, the tier whose point
 estimate is most negative (-0.073 vs other young players) but within noise; Finnie is getting far more ice time than
-an average rookie with his numbers, which is the opposite of what anchoring would predict for a 7th-rounder.
+the model predicts for a rookie with his numbers: one 7th-rounder whose coach is not holding his draft slot against
+him, which by itself says nothing about anchoring in general.
 
 ## 6. The hockey check
 
@@ -435,8 +438,8 @@ These pass the smell test. Marchment's 47-point season in Florida, Tyler Johnson
 Sillinger (31 points to 11), Jeannot (41 to 18, the year after his 24-goal rookie season) and Strome (50 to 28) are
 textbook sophomore slumps. The lists mix stars and depth players, because z is scaled by minutes, and some names
 are "years 2" by this run's rule rather than by the Calder Trophy's (for example, a player who had a short first
-stint before his first 40-game season). The method finds real hockey stories, which makes the null results above
-more believable, not less.
+stint before his first 40-game season). The method finds real hockey stories, so its z scale measures something fans would call a breakout or a slump.
+(That is a check on the yardstick, not evidence for or against the null results.)
 
 ## 7. Which part should become the full study?
 
@@ -521,7 +524,8 @@ Each: the choice, the alternatives, and why.
     PDFs (Staw and Hoang, Farah's thesis) came back as raw PDF bytes and were saved by the web tool in this session's
     tool folder outside the repo; no PDF library is installed, so their text was pulled out with a 20-line script
     (zlib) rather than installing anything. Nothing was saved in the repo.
-16. **Charts inline only** (no image files), and doc additions: a CLAUDE.md entry and README rows for notebook 39.
+16. **Charts inline only** (no image files), and doc additions: a CLAUDE.md entry, a README row for notebook 39,
+    and two existing README lines updated ("01-38" to "01-39" in the repo tree, and the research module list).
 17. **The Farah and Baker details** (N = 219, 0.74 minutes, 3.1%) come from the dissertation chapter of the same
     title; the journal version is paywalled, and only its abstract was read.
 
@@ -544,7 +548,46 @@ Each: the choice, the alternatives, and why.
 
 ## 10. Independent review
 
-REVIEW_PLACEHOLDER
+A fresh reviewer (a subagent that wrote none of this, read-only, told not to run any notebook) checked the branch
+on Dec 11, 2026, after commit `5a1f063`, against five questions.
+
+**What it checked and found in order:**
+
+- **Citations:** it opened 13 sources. Titles, authors, years, venues and findings matched for Staw and Hoang (from
+  the PDF's text: 241 players, 1980-1986 drafts, the three performance indices), Camerer and Weber, Leeds, Leeds and
+  Motomura, Keefer, Farah and Baker (abstract), Farah's dissertation (the 3.1% and the sample size), Tingling, Masri
+  and Martell, Schuckers, Schuckers and Argeris, both Hockey Graphs aging posts, JFresh, Gleeman and Szymborski. It
+  could not find the 0.74-minute figure in its own text extraction of the dissertation; this run's extraction has it
+  ("decreased playing time by 0.74 minutes per game", with the 95% interval -1.08 to -0.39).
+- **Numbers:** every number in sections 3 to 8 matched the saved notebook. No mismatches. It also reproduced the
+  planning-time count (1,414).
+- **Plan vs. what ran:** section 0 is byte-identical to the plan commit `d77dd29`; every planned analysis ran; no
+  cutoff changed.
+- **Overclaiming:** everything is labeled exploratory, nulls are reported plainly, and "This first look does not show
+  that anchoring exists" is stated.
+- **Hard limits:** `main` equals `origin/main` (`31bf2c3`); all commits are only on `auto-run-4`; nothing under
+  `data/` or `app_data/` changed; `src/` add-only; notebooks 01-38 untouched; no em dashes; no write calls in the new
+  code; no per-player MoneyPuck columns printed. The new tests pass. Code checks (rookie rule, age, draft coding, the
+  breakout formula, the bootstrap, signs, the notebook 15 control's seasons) found no bug.
+
+**Verdict:** 0 must-fix, 3 should-fix, about 9 nits; "sound".
+
+**Fixed after the review (all of them):**
+
+1. *Should-fix:* section 8b (the stricter-rookie-rule sensitivity) was added after the first run but wasn't labeled
+   that way in the notebook. Now labeled in the notebook's section 8b and listed in section 9. The notebook was rerun
+   fresh; every output is identical.
+2. *Should-fix:* this section was a placeholder. Filled in.
+3. *Should-fix:* wording that sounded causal: "a pick-10 player gets 0.75 more minutes" is now "the model predicts",
+   called an association; the Finnie sentence no longer reads anchoring into one player; the hockey check is now
+   described as a check on the yardstick, not on the nulls.
+4. *Nits:* "rebuilt exactly" now says "matched to 1e-4" (report and notebook), with notebook 15's and 18's errors
+   labeled; "3.5 to 4" is now "3.5 and 4.1"; the five-tier multiple-testing sentence is more precise and mentions the
+   secondary table's rounds 2-3 result; the 929 vs 787 rows are explained; Staw and Hoang's sample filter ("received
+   contracts and played at least two years") is added; an example not in Camerer and Weber's abstract is removed;
+   "best-designed" (a judgement) is reworded; the JFresh heading now matches what the page covers; the extras beyond
+   the plan ("6 + 1", the notebook 15 survival model) are labeled in the report; the two edited README lines are
+   disclosed in Decisions.
 
 ## 11. Learn it later (interview questions)
 
@@ -580,7 +623,8 @@ All on branch `auto-run-4` (nothing pushed, nothing merged):
 1. `d77dd29` the pre-registered plan (notebook 39, markdown only).
 2. `f676fee` `src/young_players.py` and `tests/test_young_players.py` (made-up data only, runs on GitHub).
 3. `2168faa` and `4b34e22` the notebook's code and outputs (fresh nbconvert runs).
-4. This report, the CLAUDE.md entry and the README rows; then the review fixes.
+4. `5a1f063` this report, the CLAUDE.md entry and the README rows.
+5. The review fixes (the last commit on the branch).
 
 To check it yourself:
 
