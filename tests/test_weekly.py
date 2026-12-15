@@ -93,7 +93,7 @@ DRIFT_29 = marker("29") + (
     'trades_2026-27.csv or to drift_ack_2026-27.csv, then run again.")\n')
 
 FILES = {
-    ".gitignore": "logs/\ndata/\n",
+    ".gitignore": "logs/\ndata/\n__pycache__/\n*.pyc\n",          # like the real one
     "pytest.ini": "[pytest]\ntestpaths = tests\nmarkers =\n    local: x\n    private: x\naddopts = -p no:cacheprovider\n",
     "tests/test_ok.py": "def test_ok():\n    assert True\n",
     "src/public_names.py": (
@@ -112,6 +112,8 @@ FILES = {
 def repos(tmp_path, monkeypatch):
     """(A, B): A plays GitHub, B (a clone) is the working folder the runner is pointed at."""
     monkeypatch.setenv("HOCKEY_TODAY", TODAY)
+    monkeypatch.setenv("PYTHONDONTWRITEBYTECODE", "1")               # the fake notebooks' kernels and fake pytest
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)            # run_names imports the fake src/ in this process
     a, b = tmp_path / "github", tmp_path / "hockey-war"
     a.mkdir()
     git(a, "init", "-q", "-b", "main")
@@ -443,6 +445,24 @@ def test_refuses_dirty_tree(repos):
     (b / "src" / "new_module.py").write_text("x = 1\n")
     text = refused(b)
     assert "FAIL  No uncommitted changes: 1 changed file(s): src/new_module.py" in text
+
+
+def test_python_cache_files_never_count_as_changes(repos):
+    """Dec 15, 2026: src/__pycache__/*.pyc files blocked a rerun in a folder without a __pycache__ ignore rule."""
+    a, b = repos
+    (b / ".gitignore").write_text("logs/\ndata/\n")                  # no __pycache__ rule
+    git(b, "commit", "-q", "-am", "no cache rule")
+    push_free_sync(a, b)
+    (b / "src" / "__pycache__").mkdir()
+    (b / "src" / "__pycache__" / "public_names.cpython-312.pyc").write_bytes(b"x")
+    (b / "stray.pyc").write_bytes(b"x")
+    assert len(W.status_paths(b)) == 2                               # git does see them
+    checks = W.preflight(b, fetch=False, jupyter_check=list, expected_python=sys.executable)
+    assert all(c.ok for c in checks), checks
+    (b / "src" / "new_module.py").write_text("x = 1\n")              # a real change still blocks
+    c = next(c for c in W.preflight(b, fetch=False, jupyter_check=list, expected_python=sys.executable)
+             if c.name.startswith("No uncommitted"))
+    assert not c.ok and c.detail == "1 changed file(s): src/new_module.py"
 
 
 def test_refuses_app_data_changes_on_a_fresh_week(repos):

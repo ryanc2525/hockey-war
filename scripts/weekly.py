@@ -168,6 +168,11 @@ def in_commit_folders(path):
     return path.startswith(COMMIT_FOLDERS)
 
 
+def is_python_cache(path):
+    """Python's own cache files (__pycache__/, *.pyc): never part of the project, so never an uncommitted change."""
+    return path.endswith(".pyc") or "__pycache__" in path.split("/")
+
+
 def is_flagged_data(path):
     return path.startswith("data/") and path != "data/README.md"
 
@@ -241,6 +246,7 @@ def preflight(repo, fetch=True, resuming=False, jupyter_check=find_jupyter, pyth
         checks.append(Check("No uncommitted changes", False, "git status didn't work here",
                             f"Run this from the hockey-war folder: cd ~/Documents/hockey-war, then {COMMAND}"))
     else:
+        paths = [p for p in paths if not is_python_cache(p)]
         blocking = [p for p in paths if not (resuming and in_commit_folders(p))]
         allowed = len(paths) - len(blocking)
         name = "No uncommitted changes" + (" (outside app_data/ and notebooks/; this is a rerun)" if resuming else "")
