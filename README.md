@@ -344,16 +344,35 @@ Every week, one command updates everything the live site shows:
 5. **Reports:** how many times keep-awake ran in the last 7 days, the exact files to commit, and a suggested commit
    message.
 
-What it never does: commit, push, delete anything, or save a notebook that failed (the partly run copy goes to
+What it never does (without `--auto`, below): commit, push, delete anything, or save a notebook that failed (the partly run copy goes to
 `logs/`). When a step fails it says why and what to do (a trade to log, a game not final yet, the internet), and
 the same command starts again where it stopped. `--plan` shows the checks and the steps without running anything;
 `--from 36` starts again at a given step. On a Mac it keeps the computer awake while it runs (`caffeinate`).
 Everything it prints is saved in `logs/` (not tracked).
 
+### Hands-off Mondays
+
+The same routine can run with nobody at the keyboard. Every Monday at 10:00 my Mac starts
+`scripts/weekly.py --auto` ([`scripts/weekly_auto.py`](scripts/weekly_auto.py)), which:
+
+1. **Tells my phone it started** (through [ntfy](https://ntfy.sh), [`scripts/notify.py`](scripts/notify.py)).
+2. **Logs routine roster moves** ([`src/auto_roster.py`](src/auto_roster.py)): a player who has played for a new team
+   gets a row in the trades log, and a player who has returned comes off the sit-out list. Anything unclear stops the
+   run, changes nothing, and names the player and the fix.
+3. **Runs the weekly routine above,** including the tests.
+4. **Commits and pushes only if every step and every test passed.** It commits exactly the files on the report's list,
+   and never forces a push.
+5. **Tells my phone how it went.** On a failure nothing is published, and the message says what happened and what to do.
+
+The jobs are in [`scripts/schedule/`](scripts/schedule/) and use launchd, the Mac's own scheduler. `install.sh` turns
+them on (`install.sh --uninstall` turns them off) and ends with a rehearsal that checks the permissions and logins.
+Without `--auto`, `weekly.py` works exactly as before. Details: [`RUN_LOG_5.md`](RUN_LOG_5.md).
+
 **Keeping the live site awake.** Streamlit puts a free app to sleep after 12 hours without visitors, so a GitHub
 Actions job ([`keep_awake.yml`](.github/workflows/keep_awake.yml)) visits it. It used to run every 4 hours, but
-GitHub started only 2 of about 12 scheduled runs in its first two days, so it now runs every hour. GitHub can still
-skip runs; the weekly report counts them.
+GitHub started only 2 of about 12 scheduled runs in its first two days, so it now runs every hour. GitHub still
+skips most of them (7 of about 120 ran between Dec 10 and Dec 15), so my Mac also visits the site every hour while it's
+awake. The weekly report counts GitHub's visits.
 
 ## Testing
 

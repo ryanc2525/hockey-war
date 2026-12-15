@@ -3,8 +3,9 @@
 #
 #     bash ~/Documents/hockey-war/scripts/schedule/install.sh
 #
-# It copies three job files to ~/Library/LaunchAgents and loads them with launchd (the Mac's own scheduler):
+# It copies four job files to ~/Library/LaunchAgents and loads them with launchd (the Mac's own scheduler):
 #   com.hockeywar.weekly     every Monday at 10:00: scripts/weekly.py --auto
+#   com.hockeywar.stayawake  Mondays at 09:55: keeps the Mac awake for 15 minutes, so it can't doze off before 10:00
 #   com.hockeywar.keepawake  every hour at :47 while the Mac is awake: keeps the live site awake
 #   com.hockeywar.check      no schedule: tests the setup once, now, and messages your phone
 # Running it again is safe (it replaces the old copies). To turn everything off:
@@ -23,7 +24,7 @@ PYTHON=/opt/anaconda3/envs/hockey/bin/python
 LAUNCHCTL="${LAUNCHCTL:-/bin/launchctl}"        # tests use a fake one
 WAIT="${HOCKEY_INSTALL_WAIT:-300}"              # seconds to wait for the setup check
 TARGET="gui/$(id -u)"
-JOBS="weekly keepawake check"
+JOBS="weekly stayawake keepawake check"
 
 if [ "${1:-}" = "--uninstall" ]; then
     for job in $JOBS; do
@@ -49,7 +50,9 @@ branch="$(git -C "$REPO" branch --show-current 2>/dev/null)"
 for job in $JOBS; do
     plist="$HERE/com.hockeywar.$job.plist"
     [ -f "$plist" ] || stop "$plist is missing." "git pull, then run this again."
-    for i in 0 1; do
+    last=1
+    [ "$job" = "stayawake" ] && last=0                             # a macOS program, not a project script
+    for i in $(seq 0 $last); do
         path="$(/usr/libexec/PlistBuddy -c "Print :ProgramArguments:$i" "$plist" 2>/dev/null)"
         [ -e "$path" ] || stop "$path isn't there." "check that the project is in ~/Documents/hockey-war and up to date (git pull)."
     done
@@ -106,6 +109,6 @@ else
     result=1
 fi
 echo
-echo "To check any time that the jobs are loaded (three lines = good):   launchctl list | grep hockeywar"
+echo "To check any time that the jobs are loaded (four lines = good):   launchctl list | grep hockeywar"
 echo "To turn everything off:   bash $HERE/install.sh --uninstall"
 exit $result

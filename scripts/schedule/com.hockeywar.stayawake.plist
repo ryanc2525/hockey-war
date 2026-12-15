@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Mondays at 09:55, right after the pmset wake: holds the Mac awake for 15 minutes, so it can't fall back asleep
+     before the refresh starts at 10:00 (the refresh then keeps it awake itself). Installed by install.sh. -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.hockeywar.stayawake</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/caffeinate</string>
+        <string>-i</string>
+        <string>-t</string>
+        <string>900</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Weekday</key>
+        <integer>1</integer>
+        <key>Hour</key>
+        <integer>9</integer>
+        <key>Minute</key>
+        <integer>55</integer>
+    </dict>
+</dict>
+</plist>

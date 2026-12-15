@@ -549,6 +549,13 @@ def test_plists(job):
     assert "RunAtLoad" not in p
 
 
+def test_stay_awake_plist():
+    """Between the 09:55 wake and the 10:00 start, the Mac must not fall back asleep."""
+    p = plistlib.loads((SCHEDULE / "com.hockeywar.stayawake.plist").read_bytes())
+    assert p["Label"] == "com.hockeywar.stayawake" and p["ProgramArguments"] == ["/usr/bin/caffeinate", "-i", "-t", "900"]
+    assert p["StartCalendarInterval"] == {"Weekday": 1, "Hour": 9, "Minute": 55}
+
+
 @pytest.fixture
 def installer(tmp_path):
     """install.sh with a fake launchctl, a fake home folder and a copy of the schedule folder on branch main."""
@@ -581,12 +588,13 @@ def test_installer_good_and_uninstall(installer):
     code, text, calls = go()
     assert code == 0, text
     agents = sorted(p.name for p in (home / "Library" / "LaunchAgents").iterdir())
-    assert agents == ["com.hockeywar.check.plist", "com.hockeywar.keepawake.plist", "com.hockeywar.weekly.plist"]
-    assert calls.count("bootstrap") == 3 and "kickstart" in calls and "com.hockeywar.weekly" in calls
+    assert agents == ["com.hockeywar.check.plist", "com.hockeywar.keepawake.plist",
+                      "com.hockeywar.stayawake.plist", "com.hockeywar.weekly.plist"]
+    assert calls.count("bootstrap") == 4 and "kickstart" in calls and "com.hockeywar.weekly" in calls
     assert not any("kickstart" in c and "weekly" in c for c in calls.splitlines())      # never starts a real refresh
     assert "All set" in text and "launchctl list | grep hockeywar" in text and "click ALLOW" in text
     code, text, calls = go("--uninstall")
-    assert code == 0 and calls.count("bootout") == 3 and not list((home / "Library" / "LaunchAgents").iterdir())
+    assert code == 0 and calls.count("bootout") == 4 and not list((home / "Library" / "LaunchAgents").iterdir())
 
 
 def test_installer_refuses_and_explains(installer):
