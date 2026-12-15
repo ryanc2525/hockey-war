@@ -15,7 +15,10 @@ In order:
 
 If anything fails, nothing is committed. The unfinished files stay where they are, and their fingerprints are saved in
 logs/weekly_auto.json: the next --auto run may build on exactly those files. Any other changed file stops it, because
-then somebody is working in the folder.
+then somebody is working in the folder. Only the files a weekly refresh is known to write (WEEKLY_FILES) can be committed.
+
+A message that can't be sent is saved in logs/unsent_messages.json. The hourly keep-awake job calls watch(), which sends
+it later, and also notices a refresh that died, hangs, or never started on a Monday.
 
 This file only calls weekly.py's functions (W); weekly.py without --auto never loads it.
 """
@@ -44,6 +47,25 @@ WAIT_OR_AGAIN = f"Nothing to fix. Next Monday's run tries again by itself, or {A
 GH = "/opt/homebrew/bin/gh"
 NEEDED_HOSTS = ("github.com", "api-web.nhle.com")
 MAX_FILE = 95 * 1024 * 1024        # GitHub refuses files over 100 MB
+
+# Everything a weekly refresh writes into the public repo. Any other new or changed file stops the run: nobody looks at
+# the list before it's published. (If a notebook ever gets a new public file, add it here.)
+DAY = r"\d{4}-\d{2}-\d{2}"
+WEEKLY_FILES = re.compile("|".join([
+    r"notebooks/(29_weekly_refresh|35_almanac_2026-27|36_forecast_grading|37_goalie_stats)\.ipynb",
+    r"app_data/(cards|shot_grid|shot_totals|shot_cells|goal_cells|names|headshots)\.csv",
+    r"app_data/(shot_cells|cards_in_progress)\.json",
+    rf"app_data/forecast/{DAY}/(players\.csv|teams\.csv|meta\.json)",
+    rf"app_data/grading/{DAY}/(summary\.csv|meta\.json)",
+    rf"app_data/goalies/{DAY}/(goalies\.csv|meta\.json)",
+    r"app_data/simulator/(players|schedule|scoring|real_games|trades|sit_out)\.csv",
+    r"app_data/simulator/(settings|scoring)\.json",
+    r"app_data/simulator/updated/current/(bonus\.json|meta\.json|draws\.npz|evidence/(real_games|results)\.csv)",
+]))
+
+
+class Interrupted(BaseException):
+    """macOS asked the script to quit (a shutdown or restart). Not an Exception, so nothing can swallow it."""
 
 
 class Stop(Exception):
@@ -88,8 +110,8 @@ def build_site(script=SITE_SCRIPT):
     if not Path(script).exists():
         return f"{script} isn't there"
     try:
-        p = subprocess.run(["/bin/bash", str(script)], capture_output=True, text=True, timeout=1800)
-    except (OSError, subprocess.TimeoutExpired) as e:
+        p = subprocess.run(["/bin/bash", str(script)], capture_output=True, text=True, errors="replace", timeout=1800)
+    except Exception as e:                                      # never turn a published refresh into a failure
         return type(e).__name__
     if p.returncode != 0:
         last = [l for l in (p.stdout + p.stderr).splitlines() if l.strip()][-1:]
@@ -124,23 +146,44 @@ def changed_files(W, repo):
     return sorted(p for p in paths if not W.is_python_cache(p))
 
 
-def files_to_commit(W, repo, start_head):
-    """This week's files, after the last safety checks. Raises Stop if anything looks different from a normal week."""
+def notebook_code(text):
+    """A notebook's cells without their results."""
+    return [(c.get("cell_type"), "".join(c.get("source", []))) for c in json.loads(text)["cells"]]
+
+
+def files_to_commit(W, repo, start_head, written=None):
+    """
+    This week's files, after the last safety checks. Raises Stop if anything looks different from a normal week.
+    written: fingerprints taken right after the last step that writes files; nothing may have changed since (the tests
+    take about 10 minutes).
+    """
     _, branch = W.git(repo, "branch", "--show-current")
     _, head = W.git(repo, "rev-parse", "HEAD")
     if branch != "main" or head != start_head:
         raise Stop("Commit", "the project folder was switched to another branch or got a new commit while the refresh "
                    "was running", f"Switch back to main (git switch main). Then {AGAIN}")
     paths = changed_files(W, repo)
-    commit = [p for p in paths if W.in_commit_folders(p) and not p.endswith(".partial")]
+    commit = [p for p in paths if WEEKLY_FILES.fullmatch(p)]
     other = [p for p in paths if p not in commit]
     if other:
-        raise Stop("Commit", "files outside app_data/ and notebooks/ changed while the refresh was running: "
-                   + ", ".join(other[:5]), f"If you were working on them, commit them yourself first. Then {AGAIN}")
+        raise Stop("Commit", "files that aren't part of the weekly refresh appeared or changed while it was running: "
+                   + ", ".join(other[:5]), "If they're yours, move them out of the hockey-war folder, or commit them "
+                   f"yourself. Then {AGAIN}")
     gone = [p for p in commit if not (repo / p).exists()]
     if gone:
         raise Stop("Commit", "a file that should only be updated has disappeared: " + ", ".join(gone[:5]),
                    "The refresh never deletes files. Ask for help and share the log.")
+    now = fingerprints(W, repo)
+    edited = [p for p in commit if written is not None and now.get(p) != written.get(p)]
+    for p in commit:
+        if p.endswith(".ipynb"):
+            code, old = W.git(repo, "show", f"HEAD:{p}")
+            if code != 0 or notebook_code(old) != notebook_code((repo / p).read_text(encoding="utf-8")):
+                edited.append(p)
+    if edited:
+        raise Stop("Commit", "somebody edited this week's files while the refresh was running: "
+                   + ", ".join(sorted(set(edited))[:5]), "If that was you, undo the edit in VS Code (Source Control > "
+                   f"right-click the file > Discard Changes). Then {AGAIN}")
     big = [p for p in commit if (repo / p).stat().st_size > MAX_FILE]
     if big:
         raise Stop("Commit", "a file is too big for GitHub: " + ", ".join(big), "Ask for help and share the log.")
@@ -198,10 +241,14 @@ class Auto:
         self.failed_checks, self.warnings, self.roster_lines, self.new_callups = [], [], [], []
         self.tests = self.keep_awake = ""
         self.failure = None                                     # the Stop to report
+        self.started_steps = False                              # the checks passed: from here on, changed files are ours
+        self.ran, self.written = [], None
+        self.on_step, self.prints = (lambda: None), (lambda: None)
 
     def before_steps(self, will_run):
         """The roster step, only when notebook 29 is going to run (its forecast must use the same files)."""
         self.out("Automatic run: no question.")
+        self.started_steps = True
         if "29" not in will_run:
             self.out("[roster] skipped (notebook 29 already finished this week)")
             return True
@@ -216,7 +263,7 @@ class Auto:
             self.out(f"  roster FAILED  {(time.time() - t0) / 60:.1f} min")
             self.out(f"    {self.failure.cause}")
             self.out(f"    What to do: {self.failure.todo}")
-            self.out("\nStopped at the roster step. Neither file was changed, and nothing after it ran.")
+            self.out("\nStopped at the roster step. Nothing after it ran.")
             return False
         self.out.log_only(buf.getvalue())
         self.roster_lines, self.new_callups = res.lines(), [f"{c['name']} ({c['team']})" for c in res.new_callups]
@@ -239,7 +286,11 @@ class Auto:
         return lines[:cut]
 
     def record(self, step, ok, lines, warnings, run):
+        self.on_step()
         self.remember()                                         # so a power cut after this step leaves nothing unexplained
+        self.ran.append(step.key)
+        if step.kind in ("notebook", "names"):
+            self.written = self.prints()
         self.warnings += warnings
         if step.kind == "tests":
             self.tests = lines[0] if lines else ""
@@ -284,6 +335,8 @@ def step_failure(step, lines, run):
         return Stop(where, "a download failed (the internet dropped, or the NHL's site didn't answer)", WAIT_OR_AGAIN)
     if "A cell ran for more than" in text:
         return Stop(where, "one part ran for over an hour and was stopped (usually a stuck download)", WAIT_OR_AGAIN)
+    if run is not None and run.error_kind == "setup" and str(run.error).startswith("AssertionError"):
+        return Stop(where, "it was interrupted (the Mac was shut down or restarted?)", WAIT_OR_AGAIN)
     if "stopped unexpectedly" in text:
         return Stop(where, "the notebook's Python stopped (out of memory, or the Mac went to sleep)", WAIT_OR_AGAIN)
     line = (run.error_line or run.error) if run is not None else (lines[0] if lines else "")
@@ -296,10 +349,13 @@ def checks_failure(checks, leftovers_changed):
     c = checks[0]
     more = f" (and {len(checks) - 1} more, see the log)" if len(checks) > 1 else ""
     if c.name.startswith("No uncommitted changes"):
-        return Stop("Checks before starting", "the project folder has changes that aren't committed" + more
+        if leftovers_changed or "app_data/" in c.detail or "notebooks/" in c.detail:
+            return Stop("Checks before starting", "there are changed files from a refresh that didn't finish, or notebooks "
+                        "somebody edited" + more + (f": {c.detail}" if c.detail else ""),
+                        "Don't commit, push or discard them. On your Mac, ask Claude to sort them out and share the log.")
+        return Stop("Checks before starting", "files you were working on aren't committed yet" + more
                     + (f": {c.detail}" if c.detail else ""),
-                    "These are yours, or from a refresh you started by hand. Commit and push them in VS Code (or ask for "
-                    f"help). Then {AGAIN}")
+                    f"Commit and push them in VS Code (or ask Claude). Then {AGAIN}")
     fix = c.fix.replace("Then run this again.", "").strip()
     return Stop("Checks before starting", f"\"{c.name}\" didn't pass{more}" + (f": {c.detail}" if c.detail else ""),
                 f"{fix} Then {AGAIN}")
@@ -309,7 +365,7 @@ def checks_failure(checks, leftovers_changed):
 # 4. What carries over to the next run
 # ---------------------------------------------------------------------------
 def fingerprints(W, repo):
-    """{path: sha256} of this run's unfinished files under app_data/ and notebooks/."""
+    """{path: sha256} of the changed files under app_data/ and notebooks/."""
     out = {}
     for p in W.status_paths(repo) or []:
         if W.in_commit_folders(p) and (repo / p).is_file():
@@ -328,6 +384,11 @@ def read_memory(path):
 def monday(day):
     d = date.fromisoformat(day)
     return d - timedelta(days=d.weekday())
+
+
+def unfinished(W, repo):
+    """What a failed run leaves for the next one: only files a refresh writes, never somebody's own new file."""
+    return {p: h for p, h in fingerprints(W, repo).items() if WEEKLY_FILES.fullmatch(p)}
 
 
 def starting_state(W, repo, memory, weekly_state, today):
@@ -393,9 +454,12 @@ def success_message(W, repo, auto, commit, n_files, site_problem):
     return "\n".join(lines)
 
 
-def failure_message(stop, roster_lines, log_name):
-    lines = [f"Where: {stop.where}", f"What happened: {stop.cause}.", "The live site still shows last week's numbers.", "",
-             f"What to do: {stop.todo}"]
+def failure_message(stop, roster_lines, log_name, published=False):
+    lines = [f"Where: {stop.where}", f"What happened: {stop.cause}.",
+             "This week's numbers did reach GitHub, so the live site is fine." if published
+             else "The live site still shows last week's numbers.", "", f"What to do: {stop.todo}"]
+    if stop.where not in ("Push", "Checks before starting", "Before starting") and not published:
+        lines += ["", "VS Code will show changed files. Leave them: don't commit or discard them. The next run uses them."]
     if roster_lines:
         lines += ["", "Already changed in your files (kept):", *(f"- {l}" for l in roster_lines)]
     return "\n".join(lines + ["", f"Log: ~/Documents/hockey-war/{log_name}"])
@@ -410,6 +474,100 @@ def wait_until_online(is_online, sleep, minutes=10):
             return True
         sleep(15)
     return False
+
+
+def other_refresh():
+    """Is weekly.py already running in a terminal? (Two at once would write the same files.)"""
+    try:
+        rows = subprocess.run(["/bin/ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=30).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    for row in rows.splitlines():
+        pid, _, command = row.strip().partition(" ")
+        words = command.split()
+        if words and "python" in words[0].lower() and int(pid) != os.getpid() \
+                and any(w.endswith("scripts/weekly.py") or w == "weekly.py" for w in words[1:3]) \
+                and not {"--plan", "--auto-check"} & set(words):
+            return True
+    return False
+
+
+def keep_message(logs, title, message, high):
+    """Save a message that couldn't be sent; watch() sends it later."""
+    path = logs / "unsent_messages.json"
+    try:
+        waiting = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        waiting = []
+    waiting.append({"title": title, "message": message, "high": high, "when": f"{datetime.now():%a %b %d, %H:%M}"})
+    write_json(path, waiting[-10:])
+
+
+def write_json(path, value):
+    tmp = path.with_suffix(".partial")
+    tmp.write_text(json.dumps(value, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def is_running(logs):
+    """Does an automatic refresh hold the lock right now?"""
+    try:
+        with open(logs / "weekly_auto.lock", "a") as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except OSError:
+        return True
+
+
+def watch(logs, send, now=None, log=print):
+    """
+    Called every hour by keep_awake_local.py when the Mac is online. Covers what the refresh can't report itself:
+    messages that couldn't be sent, a refresh that died (a power cut) or hangs, and a Monday without any refresh.
+    Each one is reported once.
+    """
+    now = now or datetime.now()
+    path = logs / "weekly_auto.json"
+
+    waiting_path = logs / "unsent_messages.json"
+    try:
+        waiting = json.loads(waiting_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        waiting = []
+    while waiting:
+        m = waiting[0]
+        problem = send(m["title"], f"(From {m['when']}. It couldn't be sent then.)\n\n{m['message']}", m["high"])
+        if problem:
+            log(f"an earlier message still can't be sent: {problem}")
+            return
+        waiting.pop(0)
+        write_json(waiting_path, waiting)
+
+    def once(key, value, title, message):
+        memory = read_memory(path)
+        if memory.get(key) != value and not send(title, message, True):
+            write_json(path, {**read_memory(path), key: value})
+            log(f"phone message sent: {title}")
+
+    memory = read_memory(path)
+    began, running = memory.get("running"), is_running(logs)
+    if began and not running:
+        once("told_died", began, "Weekly refresh STOPPED",
+             f"What happened: the refresh that started at {began[11:16]} on {began[:10]} ended without finishing (a power cut or "
+             "a restart?).\n\n"
+             f"What to do: {WAIT_OR_AGAIN}\n\nLog: ~/Documents/hockey-war/logs/weekly_{began[:10]}.log")
+    elif began and now - datetime.fromisoformat(began) > timedelta(hours=3):
+        once("told_slow", began, "Weekly refresh is taking too long",
+             f"What happened: it started at {began[11:16]} and is still running after 3 hours. It usually takes 25 to 40 "
+             "minutes.\n\nWhat to do: restart the Mac, then " + AGAIN)
+
+    due = datetime.combine(now.date() - timedelta(days=now.weekday()), datetime.min.time()).replace(hour=12)
+    if now < due:
+        due -= timedelta(days=7)
+    known = [d for d in (memory.get("last_run"), memory.get("installed")) if d]
+    if known and max(known) < due.date().isoformat() and not running:
+        once("told_missed", due.date().isoformat(), "Weekly refresh didn't run",
+             "What happened: there was no automatic refresh this week. The Mac was probably off or asleep on Monday at "
+             f"10:00.\n\nWhat to do: {AGAIN}")
 
 
 def main(W, args, jupyter_check=None, expected_python=None, python=None, gh=None, caffeinate=None, steps=None,
@@ -441,7 +599,10 @@ def main(W, args, jupyter_check=None, expected_python=None, python=None, gh=None
     log_name = f"logs/weekly_{today}.log"
     memory_path = logs / "weekly_auto.json"
     auto = Auto(out, do_roster, lambda: W.save_state(
-        memory_path, {**read_memory(memory_path), "leftovers": fingerprints(W, repo)}))
+        memory_path, {**read_memory(memory_path), "leftovers": unfinished(W, repo)}))
+    W.save_state(memory_path, {**read_memory(memory_path), "last_run": date.today().isoformat(),
+                               "running": datetime.now().isoformat(timespec="seconds")})
+    commit, published = "", False
 
     def tell(title, message, high=False):
         problem = send(title, message, high)
@@ -451,14 +612,23 @@ def main(W, args, jupyter_check=None, expected_python=None, python=None, gh=None
         out.log_only(f"--- phone message: {title} ---\n{message}\n--- end ---")
         if problem:
             out(f"Note: the phone message \"{title}\" wasn't sent: {problem}.")
+            if title != "Weekly refresh started":
+                keep_message(logs, title, message, high)
+                out("It's saved, and the hourly keep-awake job will send it.")
 
     def stopped(signum, frame):
-        raise Stop("The refresh itself", "it was stopped from outside (the Mac was shut down or restarted?)", WAIT_OR_AGAIN)
+        raise Interrupted
 
-    old_handler = signal.signal(signal.SIGTERM, stopped)
+    old_handler = signal.getsignal(signal.SIGTERM)
+    auto.on_step = lambda: signal.signal(signal.SIGTERM, stopped)   # again after each step: notebooks reset it
+    auto.on_step()
+    auto.prints = lambda: fingerprints(W, repo)
 
     code = 1
     try:
+        if repo == ROOT and other_refresh():
+            raise Stop("Before starting", "weekly.py is already running in a terminal", "Let it finish, or close that "
+                       f"terminal. Then {AGAIN}")
         if not wait_until_online(is_online, sleep):
             raise Stop("Before starting", "no internet connection for 10 minutes", WAIT_OR_AGAIN)
         tell("Weekly refresh started", "Usually done in 25 to 40 minutes. You'll get another message either way. Please "
@@ -467,7 +637,7 @@ def main(W, args, jupyter_check=None, expected_python=None, python=None, gh=None
         memory = read_memory(memory_path)
         state, edited = starting_state(W, repo, memory, W.load_state(state_path, today), today)
         start_head = W.git(repo, "rev-parse", "HEAD")[1]
-        W.save_state(memory_path, {"started": state["started"], "leftovers": memory.get("leftovers") or {}})
+        W.save_state(memory_path, {**memory, "started": state["started"], "leftovers": memory.get("leftovers") or {}})
         all_steps = steps or W.STEPS
         nb_dir = Path(args.notebook_dir).resolve() if args.notebook_dir else repo / "notebooks"
         ran = W._run(args, repo, nb_dir, all_steps, [s.key for s in all_steps], today, W.evidence_for(today), logs,
@@ -479,17 +649,23 @@ def main(W, args, jupyter_check=None, expected_python=None, python=None, gh=None
         if ran != 0:
             raise Stop("Report", "git is set to publish a private file from data/ (the STOP box in the log)",
                        "Don't commit or push anything. Ask for help and share the log.")
-        paths = files_to_commit(W, repo, start_head)
-        commit = ""
+        if "29" in auto.ran and W.newest_forecast(repo) != W.evidence_for(today):
+            raise Stop("Notebook 29", f"it ran without an error, but there's no new public forecast for {W.evidence_for(today)}",
+                       "Don't change anything. Ask for help and share the log.")
+        paths = files_to_commit(W, repo, start_head, auto.written)
         if paths:
             message = W.commit_message(paths, today, W.newest_forecast(repo) or W.evidence_for(today))
             commit = commit_files(repo, paths, message)
             out(f"Committed {len(paths)} files: {commit} {message}")
             push(repo, commit, sleep)
+            published = True
             out("Pushed main to GitHub.")
         else:
             out("Nothing changed, so there was nothing to commit.")
-        site_problem = site()
+        try:
+            site_problem = site()
+        except Exception as e:
+            site_problem = type(e).__name__
         out("Project website rebuilt." if not site_problem else f"WARNING: the project website wasn't rebuilt: {site_problem}")
         tell("Weekly refresh done", success_message(W, repo, auto, commit, len(paths), site_problem))
         code = 0
@@ -498,19 +674,31 @@ def main(W, args, jupyter_check=None, expected_python=None, python=None, gh=None
         out(f"STOPPED at: {s.where}. {s.cause}.")
         if getattr(s, "detail", ""):
             out.log_only(str(s.detail))
-        tell("Weekly refresh STOPPED", failure_message(s, auto.roster_lines, log_name), high=True)
+        tell("Weekly refresh STOPPED", failure_message(s, auto.roster_lines, log_name, published), high=True)
+    except Interrupted:
+        out("STOPPED from outside (a shutdown or restart?).")
+        if published:
+            s = Stop("After the upload", "the Mac was shut down or restarted before the refresh could finish", "Nothing.")
+        elif commit:
+            s = Stop("Push", f"the Mac was shut down or restarted during the upload to GitHub (commit {commit})",
+                     "Open VS Code and press Sync Changes. That sends it if it wasn't sent yet.")
+        else:
+            s = Stop("The refresh itself", "it was interrupted (the Mac was shut down or restarted?)", WAIT_OR_AGAIN)
+        tell("Weekly refresh STOPPED", failure_message(s, auto.roster_lines, log_name, published), high=True)
     except BaseException as e:                                  # a bug in this script, Ctrl+C: still tell Ryan
         out.log_only(traceback.format_exc())
         out(f"STOPPED by an unexpected error: {type(e).__name__}: {e}")
         s = Stop("The refresh itself", f"an unexpected error ({type(e).__name__}: {str(e)[:150]})",
                  "Don't change anything. Ask for help and share the log.")
-        tell("Weekly refresh STOPPED", failure_message(s, auto.roster_lines, log_name), high=True)
+        tell("Weekly refresh STOPPED", failure_message(s, auto.roster_lines, log_name, published), high=True)
     finally:
-        # A failed check means this run touched nothing: keep the older fingerprints, so a stray change stays visible.
+        # Until the checks have passed, this run has touched nothing: keep the older fingerprints, so a file of yours is
+        # never taken for one of ours.
         m = read_memory(memory_path)
-        if not auto.failed_checks:
-            m["leftovers"] = {} if code == 0 else fingerprints(W, repo)
-            W.save_state(memory_path, m)
+        m.pop("running", None)
+        if auto.started_steps:
+            m["leftovers"] = {} if code == 0 else unfinished(W, repo)
+        W.save_state(memory_path, m)
         signal.signal(signal.SIGTERM, old_handler or signal.SIG_DFL)
         out.close()
         lock.close()
@@ -528,6 +716,8 @@ def setup_check(W, repo, send, site_script=SITE_SCRIPT):
     def check(name, problem, fix):
         results.append((name, problem, fix))
         print(f"  {'PASS' if not problem else 'FAIL'}  {name}" + (f": {problem}" if problem else ""), flush=True)
+        if problem:
+            print(f"        To do: {fix}.", flush=True)
 
     print("Checking that the Monday refresh can run on this Mac:", flush=True)
     problem = ""
@@ -543,8 +733,12 @@ def setup_check(W, repo, send, site_script=SITE_SCRIPT):
     check("The project is on branch main", "" if branch == "main" else f"it's on {branch or 'an unknown branch'}",
           "In a terminal: git switch main")
     code, _, err = git_run(repo, "push", "--dry-run", "origin", "refs/heads/main:refs/heads/main", timeout=120)
-    check("Can sign in to GitHub (nothing was sent)", "" if code == 0 else (err.strip().splitlines() or ["no answer"])[-1][:150],
-          "Open VS Code, press Sync Changes and sign in to GitHub")
+    behind = code != 0 and re.search(r"\[rejected\]|non-fast-forward|fetch first", err)
+    check("Can sign in to GitHub (nothing was sent)",
+          "" if code == 0 else "signed in, but GitHub has newer commits than this Mac" if behind
+          else (err.strip().splitlines() or ["no answer"])[-1][:150],
+          "In a terminal: cd ~/Documents/hockey-war && git pull" if behind
+          else "Open VS Code, press Sync Changes and sign in to GitHub")
     try:
         W.run_gh(["auth", "status"])
         problem = ""
@@ -561,5 +755,8 @@ def setup_check(W, repo, send, site_script=SITE_SCRIPT):
         note = send("Setup check passed", "The weekly refresh is ready: it runs by itself every Monday at 10:00. You'll get "
                     "a message when it starts and when it's done.", False)
     check("Can message your phone", note, "Run scripts/notify.py setup, then subscribe in the ntfy app")
+    if not bad and not note:                                    # from now on, watch() knows Mondays should have a refresh
+        path = repo / "logs" / "weekly_auto.json"
+        write_json(path, {**read_memory(path), "installed": date.today().isoformat()})
     print("Ready." if not bad and not note else "Not ready yet: fix the FAIL lines above.", flush=True)
     return 0 if not bad and not note else 1

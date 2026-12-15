@@ -28,8 +28,10 @@ SCHEDULE = ROOT / "scripts" / "schedule"
 TEAMS = "team,points,playoff_pct\nBUF,90.0,50.0\nDET,71.34,0.81\n"
 NAMES = {s.key: s.notebook for s in W.STEPS if s.notebook}
 STEPS_FAST = ["29", "35", "names", "36", "37", "report"]          # without the (slow) fake pytest run
-SAVES_ENTRY = ('import os\nos.makedirs("../app_data/forecast/2026-12-13", exist_ok=True)\n'
-               f'open("../app_data/forecast/2026-12-13/teams.csv", "w").write({TEAMS!r})\n')
+SAVES_ENTRY = ('import os\nfrom datetime import date, timedelta\n'
+               'd = f\'../app_data/forecast/{date.fromisoformat(os.environ["HOCKEY_TODAY"]) - timedelta(days=1)}\'\n'
+               f'os.makedirs(d, exist_ok=True)\nopen(d + "/teams.csv", "w").write({TEAMS!r})\n')
+GOOD = {k: v.replace("forecast_new.txt", "cards.csv") for k, v in GOOD.items()}
 
 
 class Roster:
@@ -154,8 +156,8 @@ def test_good_week_commits_exactly_the_files_and_pushes(repos):
     remote, local = heads(bare, b)
     assert remote == local != before[1] and git(b, "rev-list", "--count", f"{before[1]}..main") == "1"
     files = git(b, "show", "--name-only", "--format=%s", "main").splitlines()
-    assert files[0] == f"Weekly refresh {TODAY} (games through {EVIDENCE}): forecast, names"
-    assert sorted(files[2:]) == sorted(["app_data/forecast/2026-12-13/teams.csv", "app_data/forecast_new.txt",
+    assert files[0] == f"Weekly refresh {TODAY} (games through {EVIDENCE}): forecast, Almanac, names"
+    assert sorted(files[2:]) == sorted(["app_data/forecast/2026-12-13/teams.csv", "app_data/cards.csv",
                                         "app_data/names.csv", *(f"notebooks/{n}" for n in NAMES.values())])
     assert git(b, "status", "--porcelain") == ""
     assert phone.titles == ["Weekly refresh started", "Weekly refresh done"]
@@ -172,7 +174,7 @@ def test_good_week_commits_exactly_the_files_and_pushes(repos):
 @needs_kernel
 def test_warnings_still_commit_and_are_in_the_message(repos):
     bare, b = repos
-    set_nb(b, "29", GOOD["29"] + 'print("WARNING: at least one MoneyPuck file wasn\'t updated; the old file is used")\n')
+    set_nb(b, "29", GOOD["29"] + SAVES_ENTRY + 'print("WARNING: at least one MoneyPuck file wasn\'t updated; the old file is used")\n')
     set_nb(b, "37", marker("37") + 'print("PUBLISH GSAx: False (needs r >= 0.8)")\n')
     code, text, phone = auto(b, roster=Roster(warnings=["Bo Baker has an unreadable since date"]),
                              site="mkdocs isn't there")
@@ -340,7 +342,9 @@ def test_push_retries_network_trouble(repos, monkeypatch):
     ('open("../src/surprise.py", "w").write("x = 1")\n', "src/surprise.py"),
     ('import subprocess\nsubprocess.run(["git", "switch", "-q", "-c", "side"], check=True)\n', "switched to another branch"),
     ('import os\nos.remove("../app_data/forecast/2026-12-06/teams.csv")\n', "has disappeared"),
-    ('f = open("../app_data/big.bin", "wb")\nf.truncate(96 * 1024 * 1024)\nf.close()\n', "too big for GitHub"),
+    ('open("../app_data/skaters26-27.csv", "w").write("raw")\n', "app_data/skaters26-27.csv"),
+    ('open("Untitled.ipynb", "w").write("{}")\n', "notebooks/Untitled.ipynb"),
+    ('f = open("../app_data/cards.csv", "wb")\nf.truncate(96 * 1024 * 1024)\nf.close()\n', "too big for GitHub"),
 ])
 def test_surprises_before_the_commit_stop_it(repos, extra, words):
     bare, b = repos
@@ -404,7 +408,7 @@ def test_leftovers_changed_by_hand_stop_the_next_run(repos, monkeypatch):
     monkeypatch.setenv("HOCKEY_TODAY", "2026-12-21")
     for _ in range(2):                                                # and it stays refused: a refusal forgets nothing
         code, text, phone = auto(b)
-        assert code == 1 and "changes that aren't committed" in phone.sent[-1][1]
+        assert code == 1 and "Don't commit, push or discard" in phone.sent[-1][1]
     nothing_published(bare, b, before)
     assert order(b) == ["29", "35"]
 
@@ -421,6 +425,57 @@ def test_a_hand_run_earlier_in_the_week_doesnt_make_monday_skip(repos, monkeypat
     monkeypatch.setenv("HOCKEY_TODAY", "2026-12-21")
     code, text, phone = auto(b, steps=["29", "36", "report"])
     assert code == 0 and order(b) == ["29", "36", "29", "36"]
+
+
+@needs_kernel
+def test_an_offline_monday_never_adopts_your_own_files(repos, monkeypatch):
+    bare, b = repos
+    (b / "notebooks" / "40_wip.ipynb").write_text("{}")
+    before = heads(bare, b)
+    assert auto(b, online=False)[0] == 1
+    assert not json.loads((b / "logs" / "weekly_auto.json").read_text()).get("leftovers")
+    monkeypatch.setenv("HOCKEY_TODAY", "2026-12-21")
+    assert auto(b)[0] == 1 and order(b) == []
+    nothing_published(bare, b, before)
+
+
+@needs_kernel
+def test_edits_after_the_last_step_stop_the_commit(repos):
+    bare, b = repos
+    (b / "tests" / "test_ok.py").write_text('def test_ok():\n    open("app_data/names.csv", "a").write("edit")\n')
+    git(b, "commit", "-q", "-am", "t")
+    sync(b)
+    before = heads(bare, b)
+    code, text, phone = auto(b, steps=["names", "tests", "report"])
+    assert code == 1 and "somebody edited" in phone.sent[-1][1], text
+    nothing_published(bare, b, before)
+
+
+@needs_kernel
+def test_website_crash_after_the_upload_is_only_a_note(repos):
+    bare, b = repos
+    code, text, phone = auto(b, steps=["36", "report"], hooks={"site": lambda: 1 / 0})
+    assert code == 0 and "ZeroDivisionError" in phone.sent[-1][1] and len(set(heads(bare, b))) == 1
+
+
+@needs_kernel
+def test_a_shutdown_after_a_notebook_still_sends_a_message(repos):
+    import signal
+    bare, b = repos
+    code, text, phone = auto(b, steps=["36", "report"], hooks={"site": lambda: os.kill(os.getpid(), signal.SIGTERM)})
+    assert code == 1 and "did reach GitHub" in phone.sent[-1][1]
+
+
+def test_watch_resends_and_notices_dead_and_missed_runs(tmp_path):
+    phone, now = Phone(), datetime(2026, 12, 21, 13, 0)
+    A.keep_message(tmp_path, "Weekly refresh STOPPED", "no internet", True)
+    A.write_json(tmp_path / "weekly_auto.json", {"installed": "2026-12-16", "running": "2026-12-18T10:00:00"})
+    for _ in range(2):
+        A.watch(tmp_path, phone, now, lambda s: None)
+    assert phone.titles == ["Weekly refresh STOPPED", "Weekly refresh STOPPED", "Weekly refresh didn't run"]
+    A.write_json(tmp_path / "weekly_auto.json", {"installed": "2026-12-16", "last_run": "2026-12-21"})
+    A.watch(tmp_path, phone, now, lambda s: None)
+    assert len(phone.sent) == 3
 
 
 # ---------------------------------------------------------------------------

@@ -8,6 +8,9 @@ Why: GitHub's hourly keep-awake schedule really ran about once a day (9 schedule
 It starts scripts/keep_awake.py (unchanged) and remembers the result in logs/keep_awake_state.json. Ryan's phone gets
 ONE message, at the 3rd failure in a row. No internet on the Mac doesn't count as a failure: that says nothing about
 the site. Everything goes to logs/keep_awake.log.
+
+It also looks after the weekly refresh once an hour (weekly_auto.py: watch): it sends messages that couldn't be sent, and
+tells Ryan about a refresh that died, hangs, or never started on a Monday.
 """
 import importlib.util
 import json
@@ -46,11 +49,15 @@ def online():
     return False
 
 
-def phone(title, message):
-    spec = importlib.util.spec_from_file_location("notify", ROOT / "scripts" / "notify.py")
+def load_script(name):
+    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    return mod.send(title, message, True)
+    return mod
+
+
+def phone(title, message, high=True):
+    return load_script("notify").send(title, message, high)
 
 
 def load(path):
@@ -87,9 +94,15 @@ def main(logs=ROOT / "logs", do_visit=visit, is_online=online, send=phone, now=N
     tmp = path.with_suffix(".partial")
     tmp.write_text(json.dumps(state, indent=1), encoding="utf-8")
     os.replace(tmp, path)
+    lines = [line + note]
+    if ok or is_online():
+        try:
+            load_script("weekly_auto").watch(logs, send, now, lines.append)
+        except Exception as e:
+            lines.append(f"looking after the weekly refresh failed: {type(e).__name__}: {e}")
     with open(logs / "keep_awake.log", "a", encoding="utf-8") as f:
-        f.write(f"{now:%Y-%m-%d %H:%M} {line}{note}\n")
-    print(line + note)
+        f.writelines(f"{now:%Y-%m-%d %H:%M} {l}\n" for l in lines)
+    print("\n".join(lines))
     return 0 if ok else 1
 
 

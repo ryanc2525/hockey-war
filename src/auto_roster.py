@@ -21,6 +21,7 @@ old row would change how earlier forecast entries are replayed.
 import calendar
 import csv
 import io
+import json
 import os
 import re
 import shutil
@@ -91,6 +92,10 @@ def weekly_boxscores(data_dir, evidence):
     box = E.boxscore_lines(raw / "boxscores")
     box = box[box["game_id"].isin(final_ids)]
     missing, _ = R.missing_boxscores(results, box, evidence)
+    empty = [d for d in R.day_range(OPENING_NIGHT, evidence) if (raw / "days" / f"{d}.json").exists()
+             and "games" not in json.loads((raw / "days" / f"{d}.json").read_text(encoding="utf-8"))]
+    if empty:                                           # a 404 from the NHL is saved as a day without games: never trust it
+        raise RuntimeError(f"the saved NHL scores for {empty} are empty, so games could be missing")
     if not_saved:
         raise NotReady(f"days not complete yet (a game wasn't final, or the NHL's site didn't answer): {not_saved}")
     if failed or len(missing):
@@ -301,5 +306,10 @@ def run(data_dir, logs_dir, today, boxscores=weekly_boxscores, stamp=None):
     if new_t != old_t:
         write_atomic(tpath, new_t, logs_dir)
     if new_s != old_s:
-        write_atomic(spath, new_s, logs_dir)
+        try:
+            write_atomic(spath, new_s, logs_dir)
+        except OSError:
+            if new_t != old_t:
+                write_atomic(tpath, old_t, logs_dir)        # all or nothing
+            raise
     return res
