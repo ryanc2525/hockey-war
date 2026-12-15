@@ -21,6 +21,11 @@ Rerunning is safe: finished steps are remembered for the week (logs/weekly_state
 try), so the same command starts where it stopped. --from STEP starts at that step and reruns everything after it.
 
 Test-only options (add-only): --repo, --notebook-dir, --no-fetch, --yes; and main(...)'s keyword arguments.
+
+--auto (Autonomous Run 5) is the Monday 10:00 version: no question, an automatic roster step before notebook 29, and,
+only if everything passed, a commit and a push, with messages to Ryan's phone. It lives in scripts/weekly_auto.py and
+calls this file's functions. --auto-check tests that setup without running anything. Without those two flags, nothing
+in this file behaves differently.
 """
 import argparse
 import json
@@ -37,6 +42,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 HOCKEY_PYTHON = "/opt/anaconda3/envs/hockey/bin/python"
@@ -796,11 +802,16 @@ def save_state(path, state):
 def parse_args(argv):
     p = argparse.ArgumentParser(
         prog="weekly.py", description="The weekly refresh in one command: checks, notebooks 29, 35, the names.csv "
-        "refresh, 36, 37, the tests, then the list of files to commit. Never commits or pushes. You only need --plan "
-        "and --from; the other options are for the tests.")
+        "refresh, 36, 37, the tests, then the list of files to commit. Never commits or pushes (only --auto, the "
+        "Monday schedule's version, does). By hand you only need --plan and --from; --repo, --notebook-dir, "
+        "--no-fetch and --yes are for the tests.")
     p.add_argument("--plan", action="store_true", help="show the checks and the steps, run nothing")
     p.add_argument("--from", dest="from_step", choices=STEP_KEYS, metavar="STEP",
                    help="start at this step and rerun everything after it: " + ", ".join(STEP_KEYS))
+    p.add_argument("--auto", action="store_true", help="the scheduled version: no question, logs clear roster moves, "
+                   "commits and pushes if everything passes, and messages your phone")
+    p.add_argument("--auto-check", action="store_true", help="check that --auto can work on this Mac (runs no notebook, "
+                   "commits nothing) and message your phone")
     p.add_argument("--yes", action="store_true", help="tests only: skip the question")
     p.add_argument("--repo", help="tests only: another git folder laid out like this one")
     p.add_argument("--notebook-dir", help="tests only: take the notebooks from this folder")
@@ -808,9 +819,22 @@ def parse_args(argv):
     return p.parse_args(argv)
 
 
+def _auto_module():
+    """scripts/weekly_auto.py, loaded only for --auto and --auto-check."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("weekly_auto", Path(__file__).resolve().parent / "weekly_auto.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def main(argv=None, *, input_fn=input, jupyter_check=None, expected_python=HOCKEY_PYTHON, python=None, gh=None,
-         caffeinate=start_caffeinate, steps=None):
+         caffeinate=start_caffeinate, steps=None, auto_hooks=None):
     args = parse_args(argv)
+    if (args.auto or args.auto_check) and not args.plan:
+        return _auto_module().main(SimpleNamespace(**globals()), args,
+                                   jupyter_check=jupyter_check, expected_python=expected_python, python=python, gh=gh,
+                                   caffeinate=caffeinate, steps=steps or STEPS, **(auto_hooks or {}))
     repo = Path(args.repo).resolve() if args.repo else ROOT
     nb_dir = Path(args.notebook_dir).resolve() if args.notebook_dir else repo / "notebooks"
     steps = steps or STEPS
@@ -829,7 +853,9 @@ def main(argv=None, *, input_fn=input, jupyter_check=None, expected_python=HOCKE
 
 
 def _run(args, repo, nb_dir, steps, keys, today, evidence, logs, state_path, state, out, input_fn, jupyter_check,
-         expected_python, python, gh, caffeinate):
+         expected_python, python, gh, caffeinate, auto=None):
+    """auto: None, or weekly_auto's recorder (--auto): it is told each result, replaces the question and runs the
+    roster step. With None, everything is exactly as before."""
     if args.from_step and args.from_step not in keys:
         out(f"--from {args.from_step}: no such step here. Steps: {', '.join(keys)}")
         return 2
@@ -845,6 +871,8 @@ def _run(args, repo, nb_dir, steps, keys, today, evidence, logs, state_path, sta
                        python=python, expected_python=expected_python)
     show_checks(out, checks)
     failed_checks = [c for c in checks if not c.ok]
+    if auto is not None:
+        auto.failed_checks = failed_checks
     out()
 
     start = keys.index(args.from_step) if args.from_step else 0
@@ -875,7 +903,10 @@ def _run(args, repo, nb_dir, steps, keys, today, evidence, logs, state_path, sta
             "this again.")
         return 2
 
-    if args.yes:
+    if auto is not None:
+        if not auto.before_steps([s.key for s, what in plan if what == "will run"]):
+            return 1
+    elif args.yes:
         out("Question skipped (--yes).")
     else:
         answer = ask(input_fn, out)
@@ -903,7 +934,7 @@ def _run(args, repo, nb_dir, steps, keys, today, evidence, logs, state_path, sta
             continue
         out(f"[{i}/{len(plan)}] {s.title} ({s.takes}) ...")
         t0 = time.time()
-        ok, lines, warnings = True, [], []
+        ok, lines, warnings, run = True, [], [], None
         if s.kind == "notebook":
             path = nb_dir / s.notebook
             if not path.exists():
@@ -943,7 +974,9 @@ def _run(args, repo, nb_dir, steps, keys, today, evidence, logs, state_path, sta
         elif s.kind == "report":
             lines = keep_awake_report(gh=gh)
             more, flagged = commit_report(repo, today, evidence, tests_ok=not run_failed)
-            lines += more
+            lines += more if auto is None else auto.report_lines(more)
+        if auto is not None:
+            auto.record(s, ok, lines, warnings, run)
         secs = time.time() - t0
         out(f"  {s.key:<6} {'OK' if ok else 'FAILED'}  {minutes(secs)}")
         for line in lines:
@@ -971,6 +1004,9 @@ def _run(args, repo, nb_dir, steps, keys, today, evidence, logs, state_path, sta
     if flagged:
         out("Finished, but see the STOP box above: don't commit yet.")
         return 1
+    if auto is not None:
+        out("Every step finished and passed.")
+        return 0
     out("Finished. Nothing was committed or pushed: that's yours to do (see above).")
     return 0
 

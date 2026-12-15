@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.hockeywar.keepawake</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/opt/anaconda3/envs/hockey/bin/python</string>
+		<string>/Users/ryancampbell/Documents/hockey-war/scripts/schedule/keep_awake_local.py</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/anaconda3/envs/hockey/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+		<key>LANG</key>
+		<string>en_US.UTF-8</string>
+	</dict>
+	<key>StandardOutPath</key>
+	<string>/Users/ryancampbell/Library/Logs/hockey-war/keepawake.log</string>
+	<key>StandardErrorPath</key>
+	<string>/Users/ryancampbell/Library/Logs/hockey-war/keepawake.log</string>
+	<key>StartCalendarInterval</key>
+	<dict>
+		<key>Minute</key>
+		<integer>47</integer>
+	</dict>
+</dict>
+</plist>
