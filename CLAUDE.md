@@ -352,7 +352,37 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
   A plays GitHub, B is its clone; fake notebooks; kernel tests skip without nbclient/ipykernel, as in CI; the two
   `local` + private tests run real notebooks 36/37 on the real data with the executed copy written to /tmp, skipped
   if the dated folder is missing, and check data/ and app_data/ file times are unchanged).
-- WEEKLY ROUTINE: `/opt/anaconda3/envs/hockey/bin/python scripts/weekly.py`, which runs, in this order: notebook
+- Hands-off Mondays (Autonomous Run 5, branch auto-run-5, RUN_LOG_5.md): `scripts/weekly.py --auto` ->
+  scripts/weekly_auto.py. Order: lock (logs/weekly_auto.lock), wait up to 10 min for the internet, "started" message,
+  weekly.py's preflight, the roster step, the usual steps and tests, then commit + plain push of main ONLY if everything
+  passed (files_to_commit: still on main and the same HEAD, only paths matching WEEKLY_FILES (a notebook
+    with a NEW public file needs it added there, or the run stops), no edits after the last writing step, notebook code
+    equal to HEAD's, no deletions, no file over 95 MB; commit_files: the staged set must equal the list), then hockey-learning/build_site.sh (failure = warning), then
+  the success message. Any failure: nothing committed, a high-priority message (where, what happened, what to do, log).
+  THE ONE EXCEPTION to rule 3: this script commits and pushes by itself, started by launchd or Ryan. Claude never runs
+  --auto or --auto-check. Resume: logs/weekly_auto.json keeps fingerprints of a failed auto run's files; the next --auto
+  builds on them only if unchanged, and skips finished steps only in the same Monday-to-Sunday week. --from with --auto is
+  refused. weekly.py's hooks are add-only (`_run(auto=None)`); tests/test_weekly_auto.py compares its output with commit
+  583f8be's.
+  - src/auto_roster.py: downloads the new score days and boxscores itself (notebook 29 then finds them saved), calls
+    refresh.roster_drift unchanged. Clean move (one change of team, on an NHL roster, in the bundle, no earlier trades
+    row) -> a row with id A1, A2, ... and note "auto-logged from NHL boxscores ..."; a sit-out player who has played after
+    his `since` is removed (never added). Anything unclear = NeedsRyan, no file changed. No-roster call-ups only warn
+    (Ryan's choice, Dec 15). Copies of both files go to logs/backup_*. It sees only players who have PLAYED for the new
+    team. A player with two applied trades crashes lineups.apply_trades (known), so a second move stops instead.
+  - watch() (weekly_auto.py) is called every hour by keep_awake_local.py: resends logs/unsent_messages.json, and reports a
+    refresh that died, hangs, or never ran on a Monday, once each (memory in logs/weekly_auto.json).
+  - scripts/notify.py: ntfy; the topic is only in ~/.config/hockey-war/ntfy.json (setup/show/test). Never put it in a
+    log, a commit or a doc. send() returns a reason, never raises.
+  - scripts/schedule/: launchd jobs com.hockeywar.weekly (Mon 10:00), .stayawake (Mon 09:55, caffeinate 15 min),
+    .keepawake (hourly at :47, keep_awake_local.py around the unchanged keep_awake.py; one message at the 3rd failure in
+    a row), .check (no schedule, --auto-check). install.sh [--uninstall] is for Ryan only. launchd's own logs:
+    ~/Library/Logs/hockey-war/. The folder must be on a clean main on Mondays.
+  - Private website: ~/Documents/hockey-learning (its own local git, env hockey-docs), build_site.sh; it only reads this
+    repo. Changing a code cell of notebooks 15, 18, 20, 24, 28, 29, 33, 34, 37 or 39 hides that cell's note there until
+    the note is updated.
+- WEEKLY ROUTINE (by itself on Mondays with --auto; this is the by-hand version):
+  `/opt/anaconda3/envs/hockey/bin/python scripts/weekly.py`, which runs, in this order: notebook
   29, notebook 35 (Almanac 2026-27), the names.csv refresh command (PN.export_names above), notebook 36, notebook 37
   (goalie stats), then the tests, and lists the files to commit: app_data/forecast/, app_data/simulator/,
   app_data/headshots.csv, app_data/cards.csv and the other Almanac files (shot_grid.csv, shot_totals.csv,
@@ -373,6 +403,8 @@ plain language, one step at a time.
 1. Read README.md and the relevant src/ files first, and explain the plan before writing code.
 2. Ask before installing anything.
 3. Never delete files, never run git push, never commit. Ryan reviews and commits in VS Code.
+   The one exception is the script `scripts/weekly.py --auto`, which commits and pushes by itself when Ryan's Mac (or
+   Ryan) runs it. Claude never starts it.
 4. Never publish raw MoneyPuck data (season or shot-level columns such as xG, shots, Corsi/Fenwick,
    on-ice stats, TOI splits) or anything in data/; data/ stays private (gitignored). Public (tracked)
    data is only app_data/: the slim card table (cards.csv, shot_grid.csv, shot_totals.csv, as before)
