@@ -1,5 +1,5 @@
 {
- "built": "2026-12-09T19:25:06Z",
+ "built": "2026-12-15T18:31:50Z",
  "cell_ft": 3.0,
  "grid": {
   "nx": 67,
@@ -45,11 +45,11 @@
    "through": "2026-04-16"
   },
   "2026": {
-   "attempts": 40447,
-   "games": 485,
-   "goals": 3039,
-   "players": 811,
-   "through": "2026-12-07"
+   "attempts": 44544,
+   "games": 535,
+   "goals": 3359,
+   "players": 822,
+   "through": "2026-12-14"
   }
  },
  "source": "NHL play-by-play"

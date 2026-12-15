@@ -1,0 +1,9 @@
+{
+ "built": "2026-12-15T18:33:18Z",
+ "games": 535,
+ "git_commit": "f726782",
+ "gsax_note": "Goals saved above expected from our own expected-goals model (NHL play-by-play), scaled so the league adds up to 0.",
+ "gsax_published": true,
+ "source": "NHL boxscores (stats) and NHL play-by-play (GSAx, our own expected-goals model)",
+ "through": "2026-12-14"
+}

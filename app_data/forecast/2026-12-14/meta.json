@@ -1,0 +1,36 @@
+{
+ "evidence_through": "2026-12-14",
+ "run_date": "2026-12-15",
+ "backfilled": false,
+ "sit_out": [],
+ "trades_applied": [
+  "T1",
+  "T10",
+  "T2",
+  "T3",
+  "T4",
+  "T5",
+  "T6",
+  "T7",
+  "T8",
+  "T9",
+  "W1",
+  "W2",
+  "W3",
+  "W4",
+  "W5",
+  "W6"
+ ],
+ "settings": {
+  "version": "whole",
+  "skater_update": true,
+  "team_bonus_update": true,
+  "goalie_update": false,
+  "seasons_simulated": 10000,
+  "seed": 28,
+  "guesses_per_player": 3000
+ },
+ "git_commit": "f726782deafcbf13895fff9c4403134b2a7af3d9",
+ "exported": "2026-12-15",
+ "ovr_note": "OVR is the preseason rating from notebook 20; it doesn't change week to week. team_bonus is in normal goals per game."
+}

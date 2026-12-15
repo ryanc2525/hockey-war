@@ -21,3 +21,6 @@ W2,2026-11-19,8476422,Mike Reilly,CAR,COL,"waiver claim Nov 15; date = first gam
 W3,2026-11-25,8476822,Luke Glendening,NYR,CHI,"waiver claim Nov 22; date = first game with CHI"
 W4,2026-11-25,8481133,Cole Reinhardt,FLA,VAN,"waiver claim Nov 23; date = first game with VAN"
 W5,2026-11-28,8483532,Clay Stevenson,WPG,WSH,"waiver claim (WSH reclaimed him); date = first game with WSH"
+W6,2026-12-11,8477971,Andreas Englund,DET,CGY,"waiver claim Dec 7; date = first game with CGY"
+T10,2026-12-11,8480802,Ryan McLeod,BUF,NYR,"trade for Schneider Dec 10; date = first game with NYR"
+T10,2026-12-12,8482073,Braden Schneider,NYR,BUF,"trade for McLeod Dec 10; date = first game with BUF"
