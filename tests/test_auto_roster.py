@@ -110,6 +110,14 @@ def test_two_moves_stop(folder):
     assert "W7,2026-12-15,1,Anna Able,DET,NYR," in p.todo
 
 
+def test_rows_to_paste_stand_alone_with_their_own_numbers(folder):
+    a, c = stops(folder, (1, "2026-12-05", "MIN"), (1, "2026-12-15", "NYR"), (3, "2026-12-06", "DET"), (3, "2026-12-16", "BUF"))
+    rows = [next(l for l in p.todo.splitlines() if l.startswith("W")) for p in (a, c)]
+    assert rows == ["W7,2026-12-15,1,Anna Able,DET,NYR,date = first game with NYR",
+                    "W8,2026-12-16,3,Cy Cole,NYR,BUF,date = first game with BUF"]
+    assert "write T2 instead of W7" in a.todo
+
+
 def test_a_player_already_in_the_trades_file_stops(folder):
     p, = stops(folder, (5, "2026-12-15", "BUF"))
     assert "moved again" in p.why and "T1" in p.why
@@ -133,7 +141,7 @@ def test_one_unclear_player_blocks_the_clear_ones_too(folder):
 
 def test_not_in_the_bundle_stops(folder):
     p, = stops(folder, (9, "2026-12-15", "BUF"))
-    assert "isn't in the simulator's player list" in p.why
+    assert "the forecast doesn't know this player" in p.why
 
 
 def test_unknown_team_code_stops(folder):
@@ -163,7 +171,7 @@ def test_callup_with_two_nhl_teams_stops(folder):
 def test_sit_out_removed_after_a_game(folder):
     res = step(folder, (2, "2026-12-19", "BUF"))
     assert (folder / "sit_out_2026-27.csv").read_text() == "playerId,name,reason,since\n4,Di Dahl,knee,2026-11\n"
-    assert res.lines() == ["Back from the sit-out list: Bo Baker (played 2026-12-19)"]
+    assert res.lines() == ["Back from the sit-out list: Bo Baker (played 2026-12-19). Hurt again? Ask Claude to put the player back"]
     assert (folder / "trades_2026-27.csv").read_text() == TRADES
 
 

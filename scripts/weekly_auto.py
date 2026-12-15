@@ -42,8 +42,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SITE_SCRIPT = ROOT.parent / "hockey-learning" / "build_site.sh"
 AUTO_COMMAND = "/opt/anaconda3/envs/hockey/bin/python scripts/weekly.py --auto"
-AGAIN = f"run it again in a terminal:\ncd ~/Documents/hockey-war\n{AUTO_COMMAND}"
-WAIT_OR_AGAIN = f"Nothing to fix. Next Monday's run tries again by itself, or {AGAIN}"
+AGAIN = f"open Terminal on your Mac and paste these two lines:\ncd ~/Documents/hockey-war\n{AUTO_COMMAND}"
+HELP = ("On your Mac, start a Claude session in the hockey-war folder and say: \"The weekly refresh stopped. Read {LOG} and "
+        "tell me what to do.\" Don't change anything first.")            # failure_message fills in {LOG}
+
+
+def wait_or_again(how_long=""):
+    """For problems that usually go away by themselves."""
+    return ("Nothing is broken and you don't have to do anything: next Monday's run tries again. If you don't want to wait "
+            f"until then, {f'wait {how_long} first, then ' if how_long else ''}{AGAIN}")
+
+
+WAIT_OR_AGAIN = wait_or_again()
 GH = "/opt/homebrew/bin/gh"
 NEEDED_HOSTS = ("github.com", "api-web.nhle.com")
 MAX_FILE = 95 * 1024 * 1024        # GitHub refuses files over 100 MB
@@ -142,7 +152,7 @@ def changed_files(W, repo):
     """Changed and new files, without Python's caches. Raises Stop if git can't say."""
     paths = W.status_paths(repo)
     if paths is None:
-        raise Stop("Commit", "git couldn't list this week's files", "Ask for help and share the log.")
+        raise Stop("Commit", "git couldn't list this week's files", HELP)
     return sorted(p for p in paths if not W.is_python_cache(p))
 
 
@@ -161,18 +171,18 @@ def files_to_commit(W, repo, start_head, written=None):
     _, head = W.git(repo, "rev-parse", "HEAD")
     if branch != "main" or head != start_head:
         raise Stop("Commit", "the project folder was switched to another branch or got a new commit while the refresh "
-                   "was running", f"Switch back to main (git switch main). Then {AGAIN}")
+                   "was running", f"In VS Code, click the branch name at the bottom left and pick main. Then {AGAIN}")
     paths = changed_files(W, repo)
     commit = [p for p in paths if WEEKLY_FILES.fullmatch(p)]
     other = [p for p in paths if p not in commit]
     if other:
         raise Stop("Commit", "files that aren't part of the weekly refresh appeared or changed while it was running: "
-                   + ", ".join(other[:5]), "If they're yours, move them out of the hockey-war folder, or commit them "
-                   f"yourself. Then {AGAIN}")
+                   + ", ".join(other[:5]), "If they're yours, move them out of the hockey-war folder, or commit and "
+                   f"push only those files (not the app_data/ and notebooks/ ones). Then {AGAIN}")
     gone = [p for p in commit if not (repo / p).exists()]
     if gone:
         raise Stop("Commit", "a file that should only be updated has disappeared: " + ", ".join(gone[:5]),
-                   "The refresh never deletes files. Ask for help and share the log.")
+                   HELP)
     now = fingerprints(W, repo)
     edited = [p for p in commit if written is not None and now.get(p) != written.get(p)]
     for p in commit:
@@ -186,15 +196,14 @@ def files_to_commit(W, repo, start_head, written=None):
                    f"right-click the file > Discard Changes). Then {AGAIN}")
     big = [p for p in commit if (repo / p).stat().st_size > MAX_FILE]
     if big:
-        raise Stop("Commit", "a file is too big for GitHub: " + ", ".join(big), "Ask for help and share the log.")
+        raise Stop("Commit", "a file is too big for GitHub: " + ", ".join(big), HELP)
     return commit
 
 
 def commit_files(repo, paths, message):
     """Stage exactly these files, check that exactly these are staged, commit. Returns the new commit's short id."""
     names = "".join(p + "\0" for p in paths)
-    bad = Stop("Commit", "git couldn't save this week's files as a commit", "Ask for help and share the log. Nothing was "
-               "sent to GitHub.")
+    bad = Stop("Commit", "git couldn't save this week's files as a commit", HELP)
     code, _, err = git_run(repo, "--literal-pathspecs", "add", "--pathspec-from-file=-", "--pathspec-file-nul", stdin=names)
     _, staged, _ = git_run(repo, "diff", "--cached", "--name-only", "--no-renames", "-z")
     exact = code == 0 and sorted(x for x in staged.split("\0") if x) == sorted(paths)
@@ -217,7 +226,7 @@ def push(repo, commit, sleep=time.sleep, tries=3):
         if re.search(r"\[rejected\]|\[remote rejected\]|non-fast-forward|fetch first", text):
             s = Stop("Push", "GitHub has a newer version than this Mac, so it refused the upload. This week's files are "
                      f"committed on your Mac (commit {commit}) but not on GitHub",
-                     "In VS Code: Source Control > ... > Pull, then Push. If it mentions a conflict, stop and ask for help.")
+                     "In VS Code: Source Control > ... > Pull, then Push. If it mentions a conflict, stop and ask Claude.")
             break
         if re.search(r"Authentication failed|could not read Username|Permission|403|Invalid username", text):
             s = Stop("Push", "GitHub didn't accept this Mac's saved login. This week's files are committed on your Mac "
@@ -304,14 +313,14 @@ class Auto:
 def roster_failure(e):
     kind = type(e).__name__                                     # by name: the module is loaded only when it runs
     if kind == "NeedsRyan":
-        return Stop("Roster changes", f"{len(e.problems)} player(s) need a decision from you",
-                    "\n".join(f"- {p.name} (player id {p.playerId}) {p.why}.\n  To do: {p.todo}" for p in e.problems)
-                    + f"\nThen {AGAIN}\nNot sure? Ask for help and share the log.")
+        many = "a player needs" if len(e.problems) == 1 else f"{len(e.problems)} players need"
+        return Stop("Roster changes", f"{many} a decision from you, and nothing was changed",
+                    "\n\n".join(f"{p.name} (player id {p.playerId}) {p.why}.\n{p.todo}" for p in e.problems)
+                    + f"\n\nThen {AGAIN}\n\nNot sure? {HELP}")
     if kind == "NotReady":
-        return Stop("Roster changes", "a recent game isn't final at the NHL yet, or its boxscore is missing", WAIT_OR_AGAIN
-                    + "\n(Wait a few hours first.)")
-    return Stop("Roster changes", f"an unexpected error ({kind}: {str(e)[:150]})",
-                "Don't change anything. Ask for help and share the log.")
+        return Stop("Roster changes", "a recent game isn't final at the NHL yet, or its boxscore is missing",
+                    wait_or_again("a few hours"))
+    return Stop("Roster changes", f"an unexpected error ({kind}: {str(e)[:150]})", HELP)
 
 
 def step_failure(step, lines, run):
@@ -319,46 +328,58 @@ def step_failure(step, lines, run):
     text = "\n".join(lines)
     where = step.title
     if step.kind == "tests":
-        failed = [l.split(" - ")[0].replace("FAILED ", "") for l in lines if l.startswith(("FAILED", "ERROR"))]
-        return Stop(where, "some tests failed, so this week's files weren't trusted"
-                    + (f": {', '.join(failed[:3])}" + (" ..." if len(failed) > 3 else "") if failed else ""),
-                    "Ask for help and share the log.")
+        return Stop(where, "some of the automatic checks failed, so nothing was published", HELP)
     if "did NOT save this week's forecast" in text:
-        return Stop(where, "a player is on a different team than your files say",
-                    f"The log lists the player and the row to add. Then {AGAIN}")
+        return Stop(where, "a player is on a different team than your files say", HELP)
     if "isn't final yet" in text:
-        return Stop(where, "a recent game isn't final at the NHL yet, or its boxscore is missing",
-                    WAIT_OR_AGAIN + "\n(Wait a few hours first.)")
+        return Stop(where, "a recent game isn't final at the NHL yet, or its boxscore is missing", wait_or_again("a few hours"))
     if "needs every game's play-by-play" in text:
-        return Stop(where, "the NHL hasn't posted every game's play-by-play yet", WAIT_OR_AGAIN + "\n(Wait an hour first.)")
+        return Stop(where, "the NHL hasn't posted the details of every game yet", wait_or_again("an hour"))
     if "A download failed" in text:
-        return Stop(where, "a download failed (the internet dropped, or the NHL's site didn't answer)", WAIT_OR_AGAIN)
+        return Stop(where, "a download failed (the internet dropped, or the NHL's site didn't answer)",
+                    wait_or_again("a few minutes"))
     if "A cell ran for more than" in text:
         return Stop(where, "one part ran for over an hour and was stopped (usually a stuck download)", WAIT_OR_AGAIN)
     if run is not None and run.error_kind == "setup" and str(run.error).startswith("AssertionError"):
         return Stop(where, "it was interrupted (the Mac was shut down or restarted?)", WAIT_OR_AGAIN)
     if "stopped unexpectedly" in text:
-        return Stop(where, "the notebook's Python stopped (out of memory, or the Mac went to sleep)", WAIT_OR_AGAIN)
+        return Stop(where, "it stopped halfway (the Mac ran out of memory, or went to sleep)", WAIT_OR_AGAIN)
     line = (run.error_line or run.error) if run is not None else (lines[0] if lines else "")
     return Stop(where, f"an unexpected error ({str(line).strip().splitlines()[0][:150] if str(line).strip() else 'see the log'})",
-                "Don't change anything. Ask for help and share the log.")
+                HELP)
 
 
 def checks_failure(checks, leftovers_changed):
-    """The first failed check, with what to do."""
+    """The first failed check in plain words, with one thing to do (weekly.py's own fix texts name its by-hand command)."""
     c = checks[0]
-    more = f" (and {len(checks) - 1} more, see the log)" if len(checks) > 1 else ""
+    where = "Checks before starting"
+    detail = f": {c.detail}" if c.detail else ""
+    if "git status didn't work" in c.detail or "no origin/main" in c.detail:
+        return Stop(where, "git didn't work in the project folder", HELP)
     if c.name.startswith("No uncommitted changes"):
         if leftovers_changed or "app_data/" in c.detail or "notebooks/" in c.detail:
-            return Stop("Checks before starting", "there are changed files from a refresh that didn't finish, or notebooks "
-                        "somebody edited" + more + (f": {c.detail}" if c.detail else ""),
-                        "Don't commit, push or discard them. On your Mac, ask Claude to sort them out and share the log.")
-        return Stop("Checks before starting", "files you were working on aren't committed yet" + more
-                    + (f": {c.detail}" if c.detail else ""),
+            return Stop(where, "there are changed files from a refresh that didn't finish, or a notebook somebody edited"
+                        + detail, "Don't commit, push or discard them. " + HELP)
+        return Stop(where, "files you were working on aren't on GitHub yet" + detail,
                     f"Commit and push them in VS Code (or ask Claude). Then {AGAIN}")
-    fix = c.fix.replace("Then run this again.", "").strip()
-    return Stop("Checks before starting", f"\"{c.name}\" didn't pass{more}" + (f": {c.detail}" if c.detail else ""),
-                f"{fix} Then {AGAIN}")
+    if c.name == "On branch main":
+        return Stop(where, f"the project folder isn't on the main branch ({c.detail})",
+                    f"In VS Code, click the branch name at the bottom left and pick main. Then {AGAIN}")
+    if c.name == "Up to date with GitHub":
+        if "reach GitHub" in c.detail:
+            return Stop(where, "GitHub couldn't be reached", wait_or_again("a few minutes"))
+        if "split" in c.detail:
+            return Stop(where, "this Mac and GitHub each have commits the other one doesn't",
+                        "Don't run it again yet. On your Mac, start a Claude session in the hockey-war folder and say: \"My "
+                        "main and GitHub's main have split. Help me bring them together.\"")
+        if "GitHub has" in c.detail:
+            return Stop(where, "GitHub has changes that this Mac doesn't have yet",
+                        f"In VS Code: Source Control > ... > Pull. Then {AGAIN}")
+        return Stop(where, "this Mac has a commit that isn't on GitHub yet", f"In VS Code, press Sync Changes. Then {AGAIN}")
+    if c.name == "Jupyter is closed":
+        return Stop(where, "a notebook is still open on your Mac", "Close every notebook tab in VS Code, and quit Jupyter if "
+                    f"it's open. Then {AGAIN}")
+    return Stop(where, f"it was started with the wrong Python{detail}", AGAIN[0].upper() + AGAIN[1:])
 
 
 # ---------------------------------------------------------------------------
@@ -434,13 +455,15 @@ def local_keep_awake(repo, now=None):
 
 
 def success_message(W, repo, auto, commit, n_files, site_problem):
-    lines = [f"Games through {W.newest_forecast(repo)}.", detroit_line(W, repo), f"Tests: {auto.tests or 'passed'}.",
+    lines = ["One thing to check: compare the roster change below with the news." if auto.roster_lines
+             else "All good, nothing you need to do.", "",
+             f"Games through {W.newest_forecast(repo)}.", detroit_line(W, repo), "Tests: all passed.",
              f"Sent to GitHub: {n_files} files (commit {commit}). The live site updates in a few minutes." if commit
              else "Nothing new to send to GitHub.",
              f"Project website rebuilt: {'no' if site_problem else 'yes'}."]
     mac = local_keep_awake(repo)
-    lines.append(f"Keep-awake visits in 7 days: {auto.keep_awake or 'unknown'} from GitHub"
-                 + (f", {mac} from this Mac." if mac is not None else "."))
+    lines.append("Visits that kept the live site awake, last 7 days: " + (f"{mac} from this Mac, " if mac is not None else "")
+                 + f"{auto.keep_awake or 'unknown'} from GitHub.")
     if auto.roster_lines:
         lines += ["", "Changed automatically:", *(f"- {l}" for l in auto.roster_lines)]
     notes = list(auto.warnings)
@@ -449,8 +472,9 @@ def success_message(W, repo, auto, commit, n_files, site_problem):
     if site_problem:
         notes.append(f"The project website wasn't rebuilt ({site_problem}). The refresh itself is fine. To try again, "
                      "double-click open_site.command in the hockey-learning folder.")
-    if notes:
-        lines += ["", "Good to know:", *(f"- {n}" for n in notes)]
+    notes.append("Long injuries and suspensions aren't noticed automatically. If somebody will be out for long, ask Claude to "
+                 "add the player to the sit-out list.")
+    lines += ["", "Good to know:", *(f"- {n}" for n in notes)]
     return "\n".join(lines)
 
 
@@ -462,7 +486,7 @@ def failure_message(stop, roster_lines, log_name, published=False):
         lines += ["", "VS Code will show changed files. Leave them: don't commit or discard them. The next run uses them."]
     if roster_lines:
         lines += ["", "Already changed in your files (kept):", *(f"- {l}" for l in roster_lines)]
-    return "\n".join(lines + ["", f"Log: ~/Documents/hockey-war/{log_name}"])
+    return "\n".join(lines + ["", f"Log: ~/Documents/hockey-war/{log_name}"]).replace("{LOG}", log_name)
 
 
 # ---------------------------------------------------------------------------
@@ -648,10 +672,10 @@ def main(W, args, jupyter_check=None, expected_python=None, python=None, gh=None
             raise auto.failure
         if ran != 0:
             raise Stop("Report", "git is set to publish a private file from data/ (the STOP box in the log)",
-                       "Don't commit or push anything. Ask for help and share the log.")
+                       "Don't commit or push anything. " + HELP)
         if "29" in auto.ran and W.newest_forecast(repo) != W.evidence_for(today):
             raise Stop("Notebook 29", f"it ran without an error, but there's no new public forecast for {W.evidence_for(today)}",
-                       "Don't change anything. Ask for help and share the log.")
+                       HELP)
         paths = files_to_commit(W, repo, start_head, auto.written)
         if paths:
             message = W.commit_message(paths, today, W.newest_forecast(repo) or W.evidence_for(today))
@@ -672,6 +696,8 @@ def main(W, args, jupyter_check=None, expected_python=None, python=None, gh=None
     except Stop as s:
         out()
         out(f"STOPPED at: {s.where}. {s.cause}.")
+        out("This was an automatic run, so ignore any command suggested above.")
+        out("What to do: " + s.todo.replace("{LOG}", log_name))
         if getattr(s, "detail", ""):
             out.log_only(str(s.detail))
         tell("Weekly refresh STOPPED", failure_message(s, auto.roster_lines, log_name, published), high=True)
@@ -689,7 +715,7 @@ def main(W, args, jupyter_check=None, expected_python=None, python=None, gh=None
         out.log_only(traceback.format_exc())
         out(f"STOPPED by an unexpected error: {type(e).__name__}: {e}")
         s = Stop("The refresh itself", f"an unexpected error ({type(e).__name__}: {str(e)[:150]})",
-                 "Don't change anything. Ask for help and share the log.")
+                 HELP)
         tell("Weekly refresh STOPPED", failure_message(s, auto.roster_lines, log_name, published), high=True)
     finally:
         # Until the checks have passed, this run has touched nothing: keep the older fingerprints, so a file of yours is
@@ -713,9 +739,10 @@ def setup_check(W, repo, send, site_script=SITE_SCRIPT):
     because launchd needs its own permission to read the Documents folder."""
     results = []
 
-    def check(name, problem, fix):
-        results.append((name, problem, fix))
-        print(f"  {'PASS' if not problem else 'FAIL'}  {name}" + (f": {problem}" if problem else ""), flush=True)
+    def check(name, problem, fix, needed=True):
+        results.append((name, problem, fix, needed))
+        print(f"  {'PASS' if not problem else 'FAIL' if needed else 'NOTE (Monday still works)'}  {name}"
+              + (f": {problem}" if problem else ""), flush=True)
         if problem:
             print(f"        To do: {fix}.", flush=True)
 
@@ -736,7 +763,7 @@ def setup_check(W, repo, send, site_script=SITE_SCRIPT):
     behind = code != 0 and re.search(r"\[rejected\]|non-fast-forward|fetch first", err)
     check("Can sign in to GitHub (nothing was sent)",
           "" if code == 0 else "signed in, but GitHub has newer commits than this Mac" if behind
-          else (err.strip().splitlines() or ["no answer"])[-1][:150],
+          else (err.strip().splitlines() or ["no answer"])[0][:150],
           "In a terminal: cd ~/Documents/hockey-war && git pull" if behind
           else "Open VS Code, press Sync Changes and sign in to GitHub")
     try:
@@ -744,17 +771,19 @@ def setup_check(W, repo, send, site_script=SITE_SCRIPT):
         problem = ""
     except Exception as e:
         problem = str(e)[:150]
-    check("The gh tool works (it counts keep-awake visits)", problem, "In a terminal: gh auth login")
+    check("The gh tool works (it counts keep-awake visits)", problem, "In a terminal: gh auth login", needed=False)
     check("The project website's build script is there", "" if Path(site_script).exists() else f"{site_script} is missing",
-          "Ask for help. The refresh works without it")
-    bad = [(n, p, f) for n, p, f in results if p]
+          "Ask Claude to check the hockey-learning folder", needed=False)
+    bad = [(n, p, f) for n, p, f, needed in results if p and needed]
+    notes = "".join(f"\n\nNot urgent: {n}: {p}. To do: {f}." for n, p, f, needed in results if p and not needed)
     if bad:
-        text = "\n".join(f"- {n}: {p}\n  To do: {f}." for n, p, f in bad) + "\nThen run install.sh again."
+        text = "\n".join(f"- {n}: {p}\n  To do: {f}." for n, p, f in bad) + "\nThen, in Terminal: bash ~/Documents/hockey-war/scripts/schedule/install.sh" + notes
         note = send("Setup check: something to fix", text, True)
     else:
         note = send("Setup check passed", "The weekly refresh is ready: it runs by itself every Monday at 10:00. You'll get "
-                    "a message when it starts and when it's done.", False)
-    check("Can message your phone", note, "Run scripts/notify.py setup, then subscribe in the ntfy app")
+                    "a message when it starts and when it's done." + notes, False)
+    check("Can message your phone", note, f"In Terminal: {AUTO_COMMAND.split()[0]} "
+          "~/Documents/hockey-war/scripts/notify.py setup, then subscribe in the ntfy app")
     if not bad and not note:                                    # from now on, watch() knows Mondays should have a refresh
         path = repo / "logs" / "weekly_auto.json"
         write_json(path, {**read_memory(path), "installed": date.today().isoformat()})

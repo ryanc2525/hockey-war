@@ -46,7 +46,7 @@ stop() {
 echo "Before installing:"
 branch="$(git -C "$REPO" branch --show-current 2>/dev/null)"
 [ "$branch" = "main" ] || stop "the project is on '$branch', not main." \
-    "merge the pull request on GitHub, then: cd ~/Documents/hockey-war, git switch main, git pull. Then run this again."
+    "merge the pull request on GitHub, then: cd ~/Documents/hockey-war && git switch main && git pull. Then run this again."
 for job in $JOBS; do
     plist="$HERE/com.hockeywar.$job.plist"
     [ -f "$plist" ] || stop "$plist is missing." "git pull, then run this again."
@@ -64,14 +64,17 @@ mkdir -p "$AGENTS" "$LOGS"
 for job in $JOBS; do
     name="com.hockeywar.$job"
     "$LAUNCHCTL" bootout "$TARGET/$name" 2>/dev/null              # the old copy, if there is one
-    cp "$HERE/$name.plist" "$AGENTS/$name.plist" || stop "couldn't copy $name.plist." "ask for help."
+    cp "$HERE/$name.plist" "$AGENTS/$name.plist" || {
+        echo "  PROBLEM: couldn't copy $name.plist. Ask Claude; to undo everything: bash $HERE/install.sh --uninstall"
+        exit 1
+    }
     loaded=""
     for try in 1 2 3; do                                           # right after a bootout, macOS can need a moment
         if "$LAUNCHCTL" bootstrap "$TARGET" "$AGENTS/$name.plist" 2>/dev/null; then loaded=yes; break; fi
         sleep 2
     done
     if [ -z "$loaded" ]; then
-        echo "  PROBLEM: macOS didn't accept $name. Ask for help; to undo everything: bash $HERE/install.sh --uninstall"
+        echo "  PROBLEM: macOS didn't accept $name. Ask Claude; to undo everything: bash $HERE/install.sh --uninstall"
         exit 1
     fi
     echo "  Installed $name"
@@ -80,7 +83,7 @@ done
 echo
 echo "Now a rehearsal, started the same way Monday's run will be."
 echo ">>> If your Mac asks whether Python may access files in your Documents folder, click ALLOW. <<<"
-echo ">>> (It may also ask about the keychain, for the GitHub login: click Always Allow.)        <<<"
+echo ">>> (It may also ask about the keychain, for the GitHub login. Type your Mac password and click Always Allow.) <<<"
 : > "$LOGS/check.log"
 "$LAUNCHCTL" kickstart "$TARGET/com.hockeywar.check" 2>/dev/null
 waited=0
@@ -99,12 +102,14 @@ if grep -q "^Ready\." "$LOGS/check.log"; then
 else
     if grep -qE "can't open file|Operation not permitted" "$LOGS/check.log"; then
         echo "macOS didn't let Python read your Documents folder. What to do: System Settings > Privacy & Security >"
-        echo "Files and Folders (or Full Disk Access, with the + button: $(/usr/bin/readlink -f "$PYTHON" 2>/dev/null || echo "$PYTHON")),"
-        echo "allow python, then run this again."
+        echo "Files and Folders: turn on Documents for python. If python isn't in that list, open Full Disk Access instead,"
+        echo "press +, then Cmd+Shift+G, paste this path, press Enter, click Open, and make sure its switch is on:"
+        echo "    $(/usr/bin/readlink -f "$PYTHON" 2>/dev/null || echo "$PYTHON")"
+        echo "Then run this again."
     elif ! grep -q "^Not ready yet" "$LOGS/check.log"; then
         echo "The rehearsal didn't finish within $WAIT seconds. Look for a question window from macOS, answer it, then run this again."
     else
-        echo "The jobs are installed, but Monday's run would fail until the FAIL lines above are fixed. Fix them, then run this again."
+        echo "The jobs are installed, but Monday's run would fail until the FAIL lines above are fixed (each has a To do line). Then run this again."
     fi
     result=1
 fi

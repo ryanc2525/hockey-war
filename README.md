@@ -360,13 +360,14 @@ The same routine can run with nobody at the keyboard. Every Monday at 10:00 my M
    gets a row in the trades log, and a player who has returned comes off the sit-out list. Anything unclear stops the
    run, changes nothing, and names the player and the fix.
 3. **Runs the weekly routine above,** including the tests.
-4. **Commits and pushes only if every step and every test passed.** It commits exactly the files on the report's list,
-   and never forces a push.
+4. **Commits and pushes only if every step and every test passed.** It commits only the files a weekly
+   refresh is known to write, and never forces a push.
 5. **Tells my phone how it went.** On a failure nothing is published, and the message says what happened and what to do.
+   A message that can't be sent is kept and sent later, and an hourly check notices a refresh that died or never ran.
 
 The jobs are in [`scripts/schedule/`](scripts/schedule/) and use launchd, the Mac's own scheduler. `install.sh` turns
 them on (`install.sh --uninstall` turns them off) and ends with a rehearsal that checks the permissions and logins.
-Without `--auto`, `weekly.py` works exactly as before. Details: [`RUN_LOG_5.md`](RUN_LOG_5.md).
+Without `--auto`, `weekly.py` never commits or pushes. Details: [`RUN_LOG_5.md`](RUN_LOG_5.md).
 
 **Keeping the live site awake.** Streamlit puts a free app to sleep after 12 hours without visitors, so a GitHub
 Actions job ([`keep_awake.yml`](.github/workflows/keep_awake.yml)) visits it. It used to run every 4 hours, but

@@ -74,7 +74,7 @@ class Result:
         """What changed, in plain English (for the log and the phone)."""
         out = [f"Roster: {m['name']} {m['from_team']} to {m['to_team']} (first game {m['date']}, saved as {m['trade_id']})"
                for m in self.moves]
-        out += [f"Back from the sit-out list: {r['name']} (played {r['first_game']})" for r in self.returned]
+        out += [f"Back from the sit-out list: {r['name']} (played {r['first_game']}). Hurt again? Ask Claude to put the player back" for r in self.returned]
         return out
 
 
@@ -135,6 +135,12 @@ def csv_row(values):
     return f.getvalue()
 
 
+def paste(file, values):
+    """How to add a row by hand, with the row alone on its line so it can be copied."""
+    return (f"On your Mac, open data/{file} in VS Code, go to the end of the last line, press Enter, paste this, and save:\n"
+            f"{csv_row(values)}")
+
+
 def find_moves(box, rosters, trades, bundle_ids, ack_ids, evidence):
     """(moves, callups, problems). moves: rows for the trades log. Reads only."""
     blocking, offroster, _ = R.roster_drift(box, rosters, trades, evidence, ack_ids)
@@ -142,7 +148,7 @@ def find_moves(box, rosters, trades, bundle_ids, ack_ids, evidence):
     nhl = set(rosters["team_opening_night"].dropna())
     logged = trades.groupby("playerId")["trade_id"].last()
     moves, problems, number = [], [], next_id(trades)
-    waiver = f"W{next_id(trades, 'W')}"
+    waiver, trade = next_id(trades, "W"), f"T{next_id(trades, 'T')}"
 
     for r in blocking.itertuples():
         pid = int(r.playerId)
@@ -150,26 +156,26 @@ def find_moves(box, rosters, trades, bundle_ids, ack_ids, evidence):
         runs = team_runs(played(box, pid, evidence))
         teams = [t for t, _, _ in runs]
         now, first = runs[-1][0], runs[-1][1]
-        accept = (f"add this row to data/{ACK} and run the refresh again: "
-                  + csv_row([pid, name, f"plays for {now} since {first}; not modeled yet"])
-                  + f". The forecast then keeps the player on {r.roster_team}; ask for help to model the move.")
-        by_hand = (f"check the NHL's transactions, then add this row to data/{TRADES}: "
-                   + csv_row([waiver, first, pid, name, r.roster_team, now, f"date = first game with {now}"])
-                   + " (use a T number instead of W if it was a trade).")
+        accept = paste(ACK, [pid, name, f"plays for {now} since {first}; not modeled yet"]) \
+            + f"\nThe forecast then keeps counting the player for {r.roster_team}."
+        by_hand = "Check the move on nhl.com first. " \
+            + paste(TRADES, [f"W{waiver}", first, pid, name, r.roster_team, now, f"date = first game with {now}"]) \
+            + f"\nIf it was a trade, not a waiver claim, write {trade} instead of W{waiver}."
         if pid in logged.index:
             problems.append(Problem(pid, name, f"moved again (already in the trades file as {logged[pid]}, now plays "
-                                               f"for {now}). The simulator can't take a second row for one player, and "
-                                               "the old row must stay as it is", accept))
+                                               f"for {now}). The simulator can't handle two moves of one player yet", accept))
         elif pid not in bundle_ids:
-            problems.append(Problem(pid, name, f"plays for {now} but isn't in the simulator's player list", accept))
+            problems.append(Problem(pid, name, f"plays for {now}, but the forecast doesn't know this player", accept))
         elif now not in nhl:
             problems.append(Problem(pid, name, f"the boxscores list team {now}, which isn't one of the 32 NHL teams", accept))
         elif teams not in ([now], [r.roster_team, now]):
             problems.append(Problem(pid, name, f"more than one move: the boxscores show {' then '.join(teams)}, and the "
                                                f"roster file says {r.roster_team}", by_hand))
+            waiver += 1
         elif first < OPENING_NIGHT or first != r.first_game_with_team_now or (len(runs) == 2 and runs[0][2] >= first):
             problems.append(Problem(pid, name, f"the dates don't fit: last game with {teams[0]} on {runs[0][2]}, first "
                                                f"game with {now} on {first}", by_hand))
+            waiver += 1
         else:
             moves.append(dict(zip(TRADE_COLS, [f"A{number}", first, pid, name, r.roster_team, now, AUTO_NOTE])))
             number += 1
@@ -182,9 +188,8 @@ def find_moves(box, rosters, trades, bundle_ids, ack_ids, evidence):
         if len({t for t, _, _ in runs}) > 1 and pid not in set(ack_ids):
             problems.append(Problem(pid, callups[-1]["name"],
                                     f"is on no NHL roster in our files and has played for {' then '.join(t for t, _, _ in runs)}",
-                                    f"nothing can go in the trades file for this player. Add this row to data/{ACK} and "
-                                    "run the refresh again: "
-                                    + csv_row([pid, callups[-1]["name"], "on no roster; two NHL teams; not modeled"]) + "."))
+                                    paste(ACK, [pid, callups[-1]["name"], "on no roster; two NHL teams; not modeled"])
+                                    + "\nThe forecast then goes on without this player."))
     return moves, callups, problems
 
 

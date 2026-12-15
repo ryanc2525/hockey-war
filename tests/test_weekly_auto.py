@@ -162,8 +162,8 @@ def test_good_week_commits_exactly_the_files_and_pushes(repos):
     assert git(b, "status", "--porcelain") == ""
     assert phone.titles == ["Weekly refresh started", "Weekly refresh done"]
     msg = phone.sent[1][1]
-    for words in ["Games through 2026-12-13.", "Detroit: 71.3 projected points, 0.8% playoff chance.", "Tests: 1 passed",
-                  "Sent to GitHub: 7 files", "Project website rebuilt: yes.", "9 from GitHub, 1 from this Mac",
+    for words in ["Games through 2026-12-13.", "Detroit: 71.3 projected points, 0.8% playoff chance.", "Tests: all passed", "One thing to check",
+                  "Sent to GitHub: 7 files", "Project website rebuilt: yes.", "1 from this Mac, 9 from GitHub",
                   "Anna Able DET to NYR", "B. Steeves (NJD)"]:
         assert words in msg, (words, msg)
     assert not phone.sent[1][2]                                       # normal priority
@@ -208,11 +208,11 @@ def test_phone_unreachable_never_stops_the_run(repos):
 # Failures: nothing is committed, and the phone says what to do
 # ---------------------------------------------------------------------------
 FAILS = [
-    ("29", DRIFT_29, "different team than your files say", "row to add"),
-    ("29", 'raise RuntimeError("Stopping before anything runs: days not complete yet")\n', "isn't final", "Nothing to fix"),
-    ("35", 'import urllib.error\nraise urllib.error.URLError("x")\n', "a download failed", "Nothing to fix"),
-    ("36", 'raise ValueError("boom 42")\n', "ValueError: boom 42", "Ask for help and share the log"),
-    ("37", 'raise RuntimeError("run notebook 35 first")\n', "play-by-play", "Nothing to fix"),
+    ("29", DRIFT_29, "different team than your files say", "start a Claude session"),
+    ("29", 'raise RuntimeError("Stopping before anything runs: days not complete yet")\n', "isn't final", "Nothing is broken"),
+    ("35", 'import urllib.error\nraise urllib.error.URLError("x")\n', "a download failed", "Nothing is broken"),
+    ("36", 'raise ValueError("boom 42")\n', "ValueError: boom 42", "start a Claude session"),
+    ("37", 'raise RuntimeError("run notebook 35 first")\n', "details of every game", "Nothing is broken"),
 ]
 
 
@@ -241,7 +241,7 @@ def test_failed_tests_commit_nothing(repos):
     code, text, phone = auto(b, steps=["36", "tests", "report"])
     assert code == 1
     nothing_published(bare, b, before)
-    assert "some tests failed" in phone.sent[-1][1] and "tests/test_ok.py::test_ok" in phone.sent[-1][1]
+    assert "automatic checks failed" in phone.sent[-1][1] and "tests/test_ok.py::test_ok" in text
 
 
 @needs_kernel
@@ -268,13 +268,13 @@ def test_unclear_roster_stops_before_notebook_29(repos):
     msg = phone.sent[-1][1]
     assert "Ed Eng (player id 5) moved again" in msg and "drift_ack" in msg and "weekly.py --auto" in msg
     code, text, phone = auto(b, roster=NotReady("days not complete yet"))
-    assert code == 1 and "isn't final" in phone.sent[-1][1] and "Nothing to fix" in phone.sent[-1][1]
+    assert code == 1 and "isn't final" in phone.sent[-1][1] and "Nothing is broken" in phone.sent[-1][1]
     code, text, phone = auto(b, roster=KeyError("x"))
     assert code == 1 and "unexpected error (KeyError" in phone.sent[-1][1]
 
 
 @pytest.mark.parametrize("kw, words", [
-    ({"jupyter": [("server", "process 1: jupyter-lab")]}, "Jupyter is closed"), ({"online": False}, "no internet")])
+    ({"jupyter": [("server", "process 1: jupyter-lab")]}, "notebook is still open"), ({"online": False}, "no internet")])
 def test_checks_that_stop_before_anything(repos, kw, words):
     bare, b = repos
     before = heads(bare, b)
@@ -313,7 +313,7 @@ def test_rejected_push_stops_and_keeps_the_commit_here(repos, tmp_path):
     msg = phone.sent[-1][1]
     assert "GitHub has a newer version" in msg and "Pull, then Push" in msg and "rebuilt" not in msg
     code, text, phone = auto(b)                                       # the next run refuses until that's sorted out
-    assert code == 1 and "Up to date with GitHub" in phone.sent[-1][1]
+    assert code == 1 and "each have commits" in phone.sent[-1][1]
 
 
 @needs_kernel
@@ -524,6 +524,11 @@ def test_setup_check(repos, monkeypatch, capsys):
     title, msg, high = phone.sent[-1]
     assert high and "Can sign in to GitHub" in msg and "build script" in msg and "Not ready yet" in capsys.readouterr().out
     assert A.setup_check(ns, b, Phone(down=True), site_script=site) == 1
+    out = capsys.readouterr().out
+    assert "FAIL  Can sign in to GitHub" in out and "To do: Open VS Code" in out
+    git(b, "remote", "set-url", "origin", str(bare))
+    assert A.setup_check(ns, b, phone, site_script=b / "nope.sh") == 0           # the website isn't needed on Mondays
+    assert "Not urgent" in phone.sent[-1][1] and "NOTE (Monday still works)" in capsys.readouterr().out
 
 
 def base_weekly(tmp_path):

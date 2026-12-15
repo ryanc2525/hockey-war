@@ -114,7 +114,7 @@ def main(argv=None, path=CONFIG, post=None):
     if cmd == "setup":
         topic, created = setup(path)
         if topic is None:
-            print(f"{path} exists but holds no usable topic. Ask for help; don't delete it.")
+            print(f"{path} exists but holds no usable topic. Don't delete it; ask Claude to look at it.")
             return 1
         print("Made a new private topic.\n" if created else "Already set up (the topic was kept).\n")
         print(how_to_subscribe(topic))

@@ -33,19 +33,24 @@ cd ~/Documents/hockey-war && git switch main && git pull
 
 **Then the four commands:**
 
-1. Make your private message topic (safe to repeat: it keeps the old one), and subscribe to it in the free **ntfy** app on your phone (tap +, type the topic):
+1. Show your private message topic, and subscribe to it in the free **ntfy** app on your phone (tap +, enter the topic).
+   It's long and random, so don't type it by hand: paste it into a note that syncs to your phone, copy it there, and delete
+   the note afterward.
 
 ```bash
 /opt/anaconda3/envs/hockey/bin/python ~/Documents/hockey-war/scripts/notify.py setup
 ```
 
-2. Turn the jobs on. It ends with a rehearsal. If macOS asks whether Python may use your Documents folder, click Allow:
+2. Turn the jobs on. It ends with a rehearsal. If macOS asks whether Python may use your Documents folder, click Allow.
+   If it asks about the keychain, type your Mac password and click Always Allow. Good looks like this: the last lines start
+   with "All set", and your phone gets "Setup check passed".
 
 ```bash
 bash ~/Documents/hockey-war/scripts/schedule/install.sh
 ```
 
-3. Make the Mac wake up on Mondays at 09:55 (it asks for your Mac password):
+3. Make the Mac wake up on Mondays at 09:55. It asks for your Mac password. Nothing appears while you type it; that's
+   normal. Press Enter:
 
 ```bash
 sudo pmset repeat wakeorpoweron M 09:55:00
@@ -60,7 +65,7 @@ open ~/Documents/hockey-learning/open_site.command
 ## 1. The hands-off refresh
 
 `scripts/weekly.py --auto` is the weekly routine with nobody at the keyboard. The Mac starts it on Mondays at 10:00, and
-you can start it yourself any day with the same command. In order:
+you can start it yourself any day with the command in section 7. In order:
 
 1. Waits up to 10 minutes for the internet (the Mac may have just woken up), then messages your phone: **started**.
 2. Runs the usual checks: on `main`, no uncommitted changes, equal to GitHub, Jupyter closed, the right Python.
@@ -71,8 +76,8 @@ you can start it yourself any day with the same command. In order:
 7. Messages your phone: **done**, or **STOPPED** with what happened and what to do.
 
 **Safety rules before the commit.** It stops if the branch changed, if somebody committed meanwhile, if any file
-appeared or changed that isn't one of the known weekly files, if somebody edited those files while it ran, if a file disappeared, if a file is too big for GitHub, or if git is set to
-publish anything from `data/`. It stages exactly the listed files and checks the staged list before committing.
+appeared or changed that isn't one of the known weekly files, if somebody edited those files while it ran, if a file
+disappeared, if a file is too big for GitHub, or if git is set to publish anything from `data/`. It stages exactly the listed files and checks the staged list before committing.
 
 **The push is always a plain push.** If GitHub has something newer, the push is refused, the run stops and tells you, and
 your commit stays safe on the Mac. It never forces.
@@ -81,10 +86,9 @@ your commit stays safe on the Mac. It never forces.
 build on them only if nobody has touched them. In the same Monday-to-Sunday week it skips the steps that were finished;
 in a later week it runs every step again. So a Monday that failed because of the NHL's site can fix itself next Monday.
 
-**Without `--auto` nothing changed.** A test runs the old and the new `weekly.py` on the same pretend week and compares
-the text and the files. (Two small
-differences: the `--help` text has the new options, and Python's cache files no longer count as uncommitted changes, as
-your Addendum 1 asked.)
+**Without `--auto` the weekly run works as before.** A test runs the old and the new `weekly.py` on the same pretend week
+and compares the text and the files. There are two small differences: the `--help` text has the new options, and Python's
+cache files no longer count as uncommitted changes, as your Addendum 1 asked.
 
 ## 2. Roster changes it fixes by itself
 
@@ -141,7 +145,7 @@ launchd is the Mac's own scheduler. `install.sh` copies four small job files to 
 - Jupyter is closed.
 
 **If the Mac was asleep or the lid was closed,** the job runs when the Mac wakes up next. If it was **shut down**, that
-Monday is skipped: run `scripts/weekly.py --auto` yourself.
+Monday is skipped: run it yourself with the command in section 7.
 
 **No message by about 10:15 means it didn't run, or the Mac had no internet.** Open the Mac and run it again (section 7).
 A message that can't be sent is saved, and the hourly keep-awake job sends it later. That job also tells you if a refresh
@@ -193,8 +197,8 @@ Streamlit puts a free app to sleep after 12 hours without a visitor.
 | 10:00 to 10:10 | Phone: **Weekly refresh started** |
 | about 10:25 to 10:50 | Phone: **Weekly refresh done** (or STOPPED, section 7) |
 
-The "done" message lists: the last day of games, Detroit's projected points and playoff chance, the tests, how many files
-went to GitHub, whether the website was rebuilt, the keep-awake visits, and any roster change it made.
+The "done" message starts with whether you have anything to do. Then: the last day of games, Detroit's projected points and
+playoff chance, how many files went to GitHub, the website, the keep-awake visits, and any roster change it made.
 
 **Then look at three things (5 minutes):**
 
@@ -206,6 +210,8 @@ Before you work on the project from another copy or computer: `git pull`. This M
 
 ## 7. If a message says it stopped
 
+**VS Code will show changed files. Leave them: don't commit or discard them.** The next run uses them.
+
 Nothing was sent to GitHub, and the live site still shows last week. (For a "Push" message, the files are committed on
 your Mac but not sent yet.) The message says what to do. This table has the same advice with a bit more detail.
 "Run it again" always means:
@@ -216,16 +222,17 @@ cd ~/Documents/hockey-war && /opt/anaconda3/envs/hockey/bin/python scripts/weekl
 
 | The message says | Why | What to do |
 |---|---|---|
-| No "started" message at all | The Mac was off, asleep with the lid closed, or you weren't logged in | Open the Mac. If it was asleep it starts by itself; otherwise run it again |
-| no internet connection for 10 minutes | Wi-Fi was off | Nothing, or run it again |
-| changes that aren't committed | Work in progress in the folder | Commit and push it in VS Code (or ask for help), then run it again |
-| "On branch main" didn't pass | The folder was on another branch | `git switch main`, then run it again |
-| "Up to date with GitHub" didn't pass | You merged something on GitHub and didn't pull, or committed and didn't push | Pull or push in VS Code, then run it again |
-| "Jupyter is closed" didn't pass | Jupyter or a notebook kernel is open | Close it, then run it again |
-| player(s) need a decision from you | A roster change it can't be sure about | Add the row the message shows, then run it again. It changed nothing |
+| No message at all by 10:15 | The Mac was off, asleep with the lid closed, had no internet, or you weren't logged in | Open the Mac. If it was asleep it starts by itself; otherwise run it again |
+| no internet connection for 10 minutes (it usually arrives late) | Wi-Fi was off | Nothing, or run it again |
+| files you were working on aren't on GitHub yet | Work in progress in the folder | Commit and push it in VS Code (or ask Claude), then run it again |
+| changed files from a refresh that didn't finish | Something changed them after the last run stopped | Don't commit or discard them. Ask Claude |
+| isn't on the main branch | The folder was on another branch | Pick main at the bottom left of VS Code, then run it again |
+| GitHub has changes, or this Mac has a commit that isn't on GitHub | A merge you didn't pull, or a commit you didn't sync | Pull or Sync Changes in VS Code, then run it again |
+| a notebook is still open | Jupyter or a notebook tab in VS Code is open | Close it, then run it again |
+| a player needs a decision from you | A roster change it can't be sure about | Add the row the message shows, then run it again. It changed nothing |
 | a recent game isn't final | A late or postponed game, or a missing boxscore | Wait a few hours, then run it again |
 | a download failed | The internet dropped or the NHL's site didn't answer | Run it again |
-| some tests failed | Something doesn't add up, so nothing was published | Don't fix it yourself: start a Claude session and share the log |
+| some of the automatic checks failed | Something doesn't add up, so nothing was published | Don't fix it yourself: start a Claude session and share the log |
 | GitHub has a newer version | Something was merged while it ran | VS Code: Pull, then Push |
 | didn't accept this Mac's saved login | The GitHub login expired | VS Code: Sync Changes, and sign in |
 | an unexpected error | Something new | Don't change anything: start a Claude session and share the log |
@@ -270,8 +277,9 @@ needed a wording or citation fix, and no number was wrong. All 5 are fixed (`wik
 
 ## 10. Tests and reviews
 
-**Tests:** before the review fixes, everything except the local tier gave 367 passed, 1 skipped. After them, only the
-automation tests were rerun (see the commit message for the count). **Run the full suite before merging:**
+**Tests:** after all the review fixes, everything except the local tier gave 375 passed, 1 skipped, 3 deselected. A few words in
+messages changed after that run started, so the 119 automation tests were run once more on the final code: all passed. To
+run the suite yourself:
 
 ```bash
 cd ~/Documents/hockey-war && /opt/anaconda3/envs/hockey/bin/python -m pytest -m "not local"
@@ -285,35 +293,28 @@ The local tier runs real notebooks 36 and 37, which this run wasn't allowed to d
 3. A STOPPED message sent without internet was lost. Now it's saved and sent later, and missed or dead runs are noticed.
 4. A shutdown after the first notebook sent no message. Fixed.
 5. A problem after the upload claimed the live site was old. Fixed.
-6. The phone topic didn't exist yet, though this file said so. Corrected.
+6. The phone topic didn't exist yet, though this file said so. Now it does.
 7. Two blanks in this file. Filled.
 8. A failed write could leave one of the two roster files changed. Now the first one is put back.
 9. The "nothing changed" claim above was slightly too strong. Reworded.
 
-**Review 2 (a beginner's view)** had 25 points. Fixed: the message that told you to commit an unfinished refresh, "leave the
-changed files alone" in every stop message, fixes shown next to each FAIL in the rehearsal, the topic command, and the
-blanks here. **The others are not done yet** (section 12).
+**Review 2 (a beginner's view)** had 25 points, and all 25 are handled. The main ones:
+- A message told you to commit and publish an unfinished refresh. Now it says to leave those files alone.
+- Every message now has one clear action. "Ask for help" became the exact sentence to say to Claude.
+- The row for an unclear roster move stands alone, so you can copy it, with the right W and T numbers.
+- The rehearsal shows the fix next to each FAIL, and a missing website or gh login no longer counts as a failure.
+- Website: links in the notebook list, readable printed tables and diagrams, calm colors for progress messages.
 
 ## 11. Installs, and what was made outside the two project folders
 
 - A new conda environment, `hockey-docs`: Python 3.12.16, mkdocs 1.6.1, mkdocs-material 9.8.2, mkdocs-jupyter 0.27.0,
   nbconvert 7.18.0, pymdown-extensions 14.0, PyYAML 6.0.5. Your `hockey` environment and `requirements.txt` didn't change.
-- Not made: the phone topic. The run ended before that step, so `notify.py setup` in section 0 makes it, and no test message
-  was sent. After subscribing, send yourself one (section 3).
+- `~/.config/hockey-war/ntfy.json`: your private topic, readable only by you.
+- One real phone message was sent, "Test from hockey-war setup". ntfy keeps messages for about 12 hours, so if you
+  subscribe later than that, send yourself another (section 3).
 - No scheduled job was loaded and no Mac setting was changed. Those are yours to run.
 
 ## 12. What isn't finished, and known limits
-
-**The run ended early (usage limit). Left over, none of it unsafe, from review 2:**
-- Website: the notebook index page doesn't link its titles (use the left-hand menu); printed tables wrap badly on notebook
-  pages; overview diagrams are small, and diagram 6 shows the by-hand routine; this file's contents list is numbered from 1.
-- Messages: the row to paste for an unclear roster move runs into the next sentence, and `trades_2026-27.csv` has no line
-  break at its end, so press Enter before pasting. The log of a stopped automatic run still suggests the command without
-  `--auto`: follow the phone message. Some wording is still too technical.
-- `install.sh`: a missing website script or gh login counts as "Not ready" although Monday would still work.
-- Not done: the final full test run, and the final look at the website after the last rebuild.
-
-**Known limits:**
 
 - **The real Monday hasn't been rehearsed from start to finish.** Every part was tested with pretend notebooks and a
   pretend GitHub on this Mac. Two things can only be seen when you run `install.sh`: macOS's question about the Documents

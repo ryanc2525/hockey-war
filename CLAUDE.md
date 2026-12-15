@@ -355,8 +355,9 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
 - Hands-off Mondays (Autonomous Run 5, branch auto-run-5, RUN_LOG_5.md): `scripts/weekly.py --auto` ->
   scripts/weekly_auto.py. Order: lock (logs/weekly_auto.lock), wait up to 10 min for the internet, "started" message,
   weekly.py's preflight, the roster step, the usual steps and tests, then commit + plain push of main ONLY if everything
-  passed (files_to_commit: still on main and the same HEAD, only app_data/ and notebooks/, no deletions, no file over
-  95 MB; commit_files: the staged set must equal the list), then hockey-learning/build_site.sh (failure = warning), then
+  passed (files_to_commit: still on main and the same HEAD, only paths matching WEEKLY_FILES (a notebook
+    with a NEW public file needs it added there, or the run stops), no edits after the last writing step, notebook code
+    equal to HEAD's, no deletions, no file over 95 MB; commit_files: the staged set must equal the list), then hockey-learning/build_site.sh (failure = warning), then
   the success message. Any failure: nothing committed, a high-priority message (where, what happened, what to do, log).
   THE ONE EXCEPTION to rule 3: this script commits and pushes by itself, started by launchd or Ryan. Claude never runs
   --auto or --auto-check. Resume: logs/weekly_auto.json keeps fingerprints of a failed auto run's files; the next --auto
@@ -369,6 +370,8 @@ plus Baseball Savant-style player cards ("Almanac"). A projection side ("Forecas
     his `since` is removed (never added). Anything unclear = NeedsRyan, no file changed. No-roster call-ups only warn
     (Ryan's choice, Dec 15). Copies of both files go to logs/backup_*. It sees only players who have PLAYED for the new
     team. A player with two applied trades crashes lineups.apply_trades (known), so a second move stops instead.
+  - watch() (weekly_auto.py) is called every hour by keep_awake_local.py: resends logs/unsent_messages.json, and reports a
+    refresh that died, hangs, or never ran on a Monday, once each (memory in logs/weekly_auto.json).
   - scripts/notify.py: ntfy; the topic is only in ~/.config/hockey-war/ntfy.json (setup/show/test). Never put it in a
     log, a commit or a doc. send() returns a reason, never raises.
   - scripts/schedule/: launchd jobs com.hockeywar.weekly (Mon 10:00), .stayawake (Mon 09:55, caffeinate 15 min),

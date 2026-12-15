@@ -86,7 +86,7 @@ def main(logs=ROOT / "logs", do_visit=visit, is_online=online, send=phone, now=N
             problem = send("Live site isn't waking up",
                            f"Your Mac tried to open the site {FAILS_BEFORE_MESSAGE} hours in a row and it didn't load.\n\n"
                            f"What to do: open {SITE} yourself. If you see \"Yes, get this app back up!\", press it. If it "
-                           "shows an error, open share.streamlit.io and reboot the app, or ask for help.\n"
+                           "shows an error: open share.streamlit.io, sign in, click the three dots next to hockey-almanac, then Reboot.\n"
                            "You won't get this message again until the site has worked once.\n\n"
                            "Log: ~/Documents/hockey-war/logs/keep_awake.log")
             note += f"; phone message not sent: {problem}" if problem else "; phone message sent"
